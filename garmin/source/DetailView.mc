@@ -122,7 +122,7 @@ class DetailView extends WatchUi.View {
         }
         dc.setColor(footColor, Graphics.COLOR_TRANSPARENT);
         Txt.drawFit(dc, cx, h * 0.80, w * 0.72, footer);
-
+        if ($.gNav != null) { $.gNav.draw(dc, 0); }
     }
 }
 
@@ -138,4 +138,7 @@ class DetailDelegate extends WatchUi.BehaviorDelegate {
         _view.refresh();
         return true;
     }
+
+    function onNextPage() as Boolean { return $.gNav != null ? $.gNav.go(1) : false; }
+    function onPreviousPage() as Boolean { return $.gNav != null ? $.gNav.go(-1) : false; }
 }

@@ -268,6 +268,7 @@ class ClimateView extends WatchUi.View {
         }
         dc.setColor(footColor, Graphics.COLOR_TRANSPARENT);
         Txt.drawFit(dc, cx, h * 0.80, w * 0.72, footer);
+        if ($.gNav != null) { $.gNav.draw(dc, 1); }
     }
 }
 
@@ -279,11 +280,14 @@ class ClimateDelegate extends WatchUi.BehaviorDelegate {
         _view = view;
     }
 
-    // UP/DOWN are left to the ViewLoop (page navigation); commands are only sent from the START menu.
+    // UP/DOWN only switch pages; commands are only sent from the START menu.
     function onSelect() as Boolean {
         _view.toggle();
         return true;
     }
+
+    function onNextPage() as Boolean { return $.gNav != null ? $.gNav.go(1) : false; }
+    function onPreviousPage() as Boolean { return $.gNav != null ? $.gNav.go(-1) : false; }
 }
 
 // Native menu: UP/DOWN move, START sends the selected command, BACK cancels.

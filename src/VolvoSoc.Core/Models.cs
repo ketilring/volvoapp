@@ -9,7 +9,7 @@ public sealed class VolvoSettings
     public string ClientSecret { get; set; } = "";
     public string VccApiKey { get; set; } = "";
     public string RedirectUri { get; set; } = "https://oauth.pstmn.io/v1/callback";
-    public const string DefaultScopes = "openid energy:state:read conve:climatization_start_stop conve:doors_status conve:windows_status conve:honk_flash";
+    public const string DefaultScopes = "openid energy:state:read conve:climatization_start_stop conve:doors_status conve:windows_status conve:honk_flash conve:lock_status";
     public string Scopes { get; set; } = DefaultScopes;
     public string? Vin { get; set; }
     /// <summary>Path to tokens.json; defaults to %LOCALAPPDATA%\VolvoApp\tokens.json.</summary>

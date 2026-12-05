@@ -211,6 +211,7 @@ class StatusView extends WatchUi.View {
         }
         dc.setColor(footColor, Graphics.COLOR_TRANSPARENT);
         Txt.drawFit(dc, cx, h * 0.80, w * 0.72, footer);
+        if ($.gNav != null) { $.gNav.draw(dc, 2); }
     }
 }
 
@@ -226,6 +227,9 @@ class StatusDelegate extends WatchUi.BehaviorDelegate {
         _view.openMenu();
         return true;
     }
+
+    function onNextPage() as Boolean { return $.gNav != null ? $.gNav.go(1) : false; }
+    function onPreviousPage() as Boolean { return $.gNav != null ? $.gNav.go(-1) : false; }
 }
 
 // Native menu: START selects, BACK cancels.
