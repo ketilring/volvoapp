@@ -1,0 +1,82 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace VolvoSoc;
+
+public sealed class VolvoSettings
+{
+    public string ClientId { get; set; } = "";
+    public string ClientSecret { get; set; } = "";
+    public string VccApiKey { get; set; } = "";
+    public string RedirectUri { get; set; } = "https://oauth.pstmn.io/v1/callback";
+    public string Scopes { get; set; } = "openid energy:state:read";
+    public string? Vin { get; set; }
+
+    public void Validate()
+    {
+        var missing = new List<string>();
+        if (string.IsNullOrWhiteSpace(ClientId)) missing.Add("Volvo:ClientId");
+        if (string.IsNullOrWhiteSpace(ClientSecret)) missing.Add("Volvo:ClientSecret");
+        if (string.IsNullOrWhiteSpace(VccApiKey)) missing.Add("Volvo:VccApiKey");
+        if (missing.Count > 0)
+            throw new InvalidOperationException(
+                "Missing settings: " + string.Join(", ", missing) +
+                ". Set with: dotnet user-secrets set \"Volvo:ClientId\" \"...\" (see README).");
+    }
+}
+
+public sealed class TokenSet
+{
+    [JsonPropertyName("access_token")] public string AccessToken { get; set; } = "";
+    [JsonPropertyName("refresh_token")] public string? RefreshToken { get; set; }
+    [JsonPropertyName("expires_in")] public int ExpiresIn { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+}
+
+public sealed class VehicleList
+{
+    [JsonPropertyName("data")] public List<VehicleRef> Data { get; set; } = new();
+}
+
+public sealed class VehicleRef
+{
+    [JsonPropertyName("vin")] public string Vin { get; set; } = "";
+}
+
+public sealed class EnergyState
+{
+    [JsonPropertyName("batteryChargeLevel")] public Field? BatteryChargeLevel { get; set; }
+    [JsonPropertyName("electricRange")] public Field? ElectricRange { get; set; }
+    [JsonPropertyName("estimatedDistanceToEmptyBattery")] public Field? EstimatedDistanceToEmptyBattery { get; set; }
+    [JsonPropertyName("chargingStatus")] public Field? ChargingStatus { get; set; }
+    [JsonPropertyName("chargerConnectionStatus")] public Field? ChargerConnectionStatus { get; set; }
+    [JsonPropertyName("chargingConnectionStatus")] public Field? ChargingConnectionStatus { get; set; }
+    [JsonPropertyName("targetBatteryChargeLevel")] public Field? TargetBatteryChargeLevel { get; set; }
+    [JsonPropertyName("estimatedChargingTimeToTargetBatteryChargeLevel")] public Field? EstimatedChargingTime { get; set; }
+    [JsonPropertyName("chargingPower")] public Field? ChargingPower { get; set; }
+
+    public Field? Range => ElectricRange ?? EstimatedDistanceToEmptyBattery;
+    public Field? Connection => ChargerConnectionStatus ?? ChargingConnectionStatus;
+}
+
+public sealed class Field
+{
+    [JsonPropertyName("status")] public string? Status { get; set; }
+    [JsonPropertyName("value")] public JsonElement Value { get; set; }
+    [JsonPropertyName("unit")] public string? Unit { get; set; }
+    [JsonPropertyName("code")] public string? Code { get; set; }
+    [JsonPropertyName("updatedAt")] public DateTimeOffset? UpdatedAt { get; set; }
+    [JsonPropertyName("timestamp")] public DateTimeOffset? Timestamp { get; set; }
+
+    public DateTimeOffset? Time => UpdatedAt ?? Timestamp;
+
+    public string Display()
+    {
+        if (Status is not null && !Status.Equals("OK", StringComparison.OrdinalIgnoreCase))
+            return $"n/a ({Code ?? Status})";
+        if (Value.ValueKind == JsonValueKind.Undefined || Value.ValueKind == JsonValueKind.Null) return "n/a";
+        var v = Value.ValueKind == JsonValueKind.Number ? Value.GetDouble().ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) : Value.ToString();
+        var unit = Unit switch { "percentage" => "%", null or "" => "", _ => " " + Unit };
+        return v + unit;
+    }
+}

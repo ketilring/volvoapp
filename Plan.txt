@@ -1,0 +1,26 @@
+## Mål
+Jeg ønsker å utvikle en applikasjon (Widget / Glance) til en Garmin-klokke som henter og viser nåværende batteriprosent (SoC) og estimert rekkevidde for min **Volvo XC40 Recharge P8**.
+
+## Bakgrunn og teknisk kontekst
+1. **Volvo Cars API:**
+   - Volvo tilbyr gratis offisielle API-er gjennom Volvo Cars Developer Portal.
+   - **Connected Vehicle API (v2):** Brukes til å hente bilens `VIN` via `GET /connected-vehicle/v2/vehicles` (scope: `conve:vehicle_relation`).
+   - **Energy API (v2):** Brukes til å hente batteristatus (SoC, målnivå, rekkevidde, ladestatus) via `GET /energy/v2/vehicles/{vin}/state` (scope: `energy:state:read`).
+   - **Autentisering og krav:** Krever OAuth 2.0 (Authorization Code Flow med Refresh Tokens) samt både `Authorization: Bearer <access_token>` og `vcc-api-key: <api_key>` i HTTP-headeren.
+   - **Datakilde:** API-et returnerer siste kjente sky-status. Når bilen går i dvale etter endt lading, oppdateres ikke verdien før bilen vekkes (kan gi 1–2 % avvik rett etter lading).
+
+2. **Garmin Connect IQ (Monkey C):**
+   - Utvikles i språket **Monkey C** med Garmin Connect IQ SDK og VS Code.
+   - Må ha tillatelsen `Communications` aktivert i `manifest.xml`.
+   - Nettverkskall gjøres via `Communications.makeWebRequest` (krever HTTPS) og rutes gjennom Garmin Connect-appen på telefonen via Bluetooth.
+   - Begrenset minne på klokken gjør at JSON-responser bør holdes små.
+
+3. **Arkitekturvalg (må avklares/velges):**
+   - **Alternativ A (Mellomtjener – anbefalt):** En enkel backend/proxy (f.eks. Cloudflare Worker, AWS Lambda eller Home Assistant) håndterer Volvo OAuth2, token-fornyelse og API-nøkler, og eksponerer et enkelt, sikkert HTTPS-endepunkt med minimalt JSON-svar (`{"soc": 90, "range": 280}`) til klokken.
+   - **Alternativ B (Direkte på klokken):** Klokken håndterer OAuth2 selv via `Communications.makeOAuthRequest()` og lagrer tokens lokalt i `Application.Storage`.
+
+## Neste steg i denne chatten
+Hjelp meg videre med å sette opp arkitekturen og skrive koden for å hente og vise batteriprosenten på Garmin-klokken. Start med å avklare:
+1. Hvilken Garmin-klokkemodell jeg har (for minne- og SDK-begrensninger).
+2. Om vi skal bruke mellomtjener (Alternativ A) eller direktekobling fra klokken (Alternativ B).
+3. Steg-for-steg oppsett av Volvo Developer-appen og første fungerende kodeeksempel i Monkey C.
