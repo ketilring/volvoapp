@@ -45,6 +45,7 @@ $cfg = [ordered]@{
     'volvo-vcc-api-key'   = Secret 'Volvo:VccApiKey'
     'volvo-vin'           = Secret 'Volvo:Vin'
     'proxy-api-key'       = Secret 'Proxy:ApiKey'
+    'proxy-command-key'   = Secret 'Proxy:CommandKey'
 }
 
 if (-not $StorageAccount) {
@@ -82,6 +83,7 @@ if (-not (Exists containerapp show -g $ResourceGroup -n $App)) { Run-Az containe
     --ingress external --target-port 8080 --transport auto `
     --cpu 0.25 --memory 0.5Gi --min-replicas 0 --max-replicas 1 `
     --secrets @secretArgs -o none }
+else { Run-Az containerapp secret set -g $ResourceGroup -n $App --secrets @secretArgs -o none }
 
 # Template with env vars (secretref) and the Azure Files volume; the CLI has no volume flags.
 $template = @{
@@ -97,6 +99,7 @@ $template = @{
                     @{ name = 'Volvo__VccApiKey';    secretRef = 'volvo-vcc-api-key' }
                     @{ name = 'Volvo__Vin';          secretRef = 'volvo-vin' }
                     @{ name = 'Proxy__ApiKey';       secretRef = 'proxy-api-key' }
+                    @{ name = 'Proxy__CommandKey';   secretRef = 'proxy-command-key' }
                     @{ name = 'Volvo__TokenPath';    value = '/data/tokens.json' }
                 )
                 volumeMounts = @(@{ volumeName = 'tokens'; mountPath = '/data' })

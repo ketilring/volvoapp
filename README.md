@@ -24,6 +24,7 @@ dotnet run --project src\VolvoSoc.Console            # status (logs in on first 
 dotnet run --project src\VolvoSoc.Console -- login   # force new login
 dotnet run --project src\VolvoSoc.Console -- logout  # delete stored tokens
 dotnet run --project src\VolvoSoc.Console -- check   # probe the authorize URL (no login)
+dotnet run --project src\VolvoSoc.Console -- climate start   # start pre-climatisation (climate stop to stop)
 ```
 Login is manual: the app opens the authorize URL, you log in, the browser lands on the redirect URL (the page may 404), and you paste the full URL from the address bar (or just the code) into the console. The `state` value is validated. If the redirect URI is a plain `http://localhost` or `http://127.0.0.1` address, the app instead listens on it automatically.
 
@@ -31,7 +32,7 @@ Tokens are stored in `%LOCALAPPDATA%\VolvoApp\tokens.json` and refreshed automat
 
 Volvo ID has migrated to a new IAM (Keycloak). New clients (`vid-…`) authenticate at `https://auth.volvocars.com/realms/volvocars/protocol/openid-connect/auth` and `/token`; legacy `dc-…` clients still use `https://volvoid.eu.volvocars.com/as/...`. The app picks the endpoint from the client id prefix and uses PKCE (S256) plus client_secret_basic.
 
-Scopes default to `openid energy:state:read`; override with `Volvo:Scopes` (space-separated), e.g. add `conve:vehicle_relation` if it's enabled for your client. Without that scope the vehicle list call fails, so set `Volvo:Vin`. `login` prints the authorize request (client id masked) and troubleshooting hints; `check` requests the authorize URL once (no redirect) and reports whether Volvo rejects it (e.g. `error=invalid_scope`).
+Scopes default to `openid energy:state:read conve:climatization_start_stop`; override with `Volvo:Scopes` (space-separated), e.g. add `conve:vehicle_relation` if it's enabled for your client. Without that scope the vehicle list call fails, so set `Volvo:Vin`. `login` prints the authorize request (client id masked) and troubleshooting hints; `check` requests the authorize URL once (no redirect) and reports whether Volvo rejects it (e.g. `error=invalid_scope`).
 
 The API returns the last known cloud state, which can lag when the car sleeps.
 
@@ -49,7 +50,22 @@ Response (about 110 bytes; `"stale":true` is added when Volvo is unreachable and
 - Auth: `X-Api-Key` header (or `?key=`), compared in constant time. 401 otherwise. `GET /health` needs no key.
 - Volvo data is cached in memory for `Proxy:CacheMinutes` (default 5). `/soc` is limited to 30 requests/min (429).
 - Tokens: seed by running the console `login`, which writes `tokens.json`; the proxy reads `Volvo:TokenPath` (default `%LOCALAPPDATA%\VolvoApp\tokens.json`), refreshes it and saves rotated refresh tokens atomically. It never starts an interactive login; if the refresh token expires, re-run the console `login` and re-upload.
-- In hosting, set the same values as environment variables (`Volvo__ClientId`, `Volvo__ClientSecret`, `Volvo__VccApiKey`, `Volvo__Vin`, `Volvo__TokenPath`, `Proxy__ApiKey`).
+- In hosting, set the same values as environment variables (`Volvo__ClientId`, `Volvo__ClientSecret`, `Volvo__VccApiKey`, `Volvo__Vin`, `Volvo__TokenPath`, `Proxy__ApiKey`, `Proxy__CommandKey`).
+
+### Climatisation (`/climate`)
+```
+dotnet user-secrets set "Proxy:CommandKey" "<another random string, 16+ chars>" --project src\VolvoSoc.Console
+curl -H "X-Api-Key: <key>" "https://localhost:7068/climate?lat=59.91&lon=10.75"
+curl -X POST -H "X-Api-Key: <key>" -H "X-Command-Key: <command key>" https://localhost:7068/climate/start   # or /climate/stop
+```
+```json
+{"state":"on","minutesLeft":24,"endsAt":"…","lastCommand":"start","lastCommandAt":"…","lastResult":"COMPLETED","outdoorC":1.2,"estimated":true}
+```
+- Needs the `conve:climatization_start_stop` scope, so do a new `login` (and re-seed the cloud token) after upgrading.
+- The Volvo v2 API can't report whether climatisation is running. `state` is an estimate: `on` for `Proxy:ClimateMinutes` (default 30) after a successful start, `off` after a successful stop or when the time runs out. Starting or stopping from the Volvo app or the car isn't seen. State is kept in `climate.json` next to `tokens.json`.
+- Commands are asynchronous: `POST` returns 202 (`starting`/`stopping`) and the car's answer (10–60 s) shows up in `GET /climate` as `lastResult` (`COMPLETED`, `REJECTED`, `CAR_OFFLINE`, `TIMEOUT`, `FORBIDDEN`, `ERROR`). 409 means a command is already running.
+- Security: commands need both `X-Api-Key` and `X-Command-Key` (403 otherwise; 503 if `Proxy:CommandKey` isn't set), POST only, at most one per 30 s and 10 per hour (429), a repeated start within 60 s is ignored, and every command is logged with the caller's IP.
+- Outdoor temperature comes from MET Norway's locationforecast (yr) for the `lat`/`lon` sent by the watch (its last known GPS fix), rounded to 2 decimals (~1 km) and cached for 30 minutes. Without coordinates the last stored position is used. The car's own position would need the Location API (`location:read`), which isn't enabled for this client.
 
 ## Deploy the proxy to Azure Container Apps
 The image is built by GitHub Actions (`.github/workflows/proxy-image.yml`) and published to `ghcr.io/ketilring/volvosoc-proxy` (make the package public once under GitHub → Packages → Package settings). Local test: `docker --context desktop-linux build -t volvosoc-proxy .`
@@ -74,9 +90,24 @@ Windows notification-area icon (WinForms, `net11.0-windows`) that reads the Azur
 ```
 dotnet run --project src\VolvoSoc.Tray
 dotnet publish src\VolvoSoc.Tray -c Release -r win-x64 --self-contained false -o publish\tray   # VolvoSocTray.exe
+powershell -ExecutionPolicy Bypass -File deploy\install-tray.ps1   # install to %LOCALAPPDATA%\Programs\VolvoSoc.Tray, start at login, launch
 ```
 - First run opens **Settings**: proxy URL (e.g. `https://volvosoc-proxy.<id>.northeurope.azurecontainerapps.io`) and the `Proxy:ApiKey`. They are saved in `%APPDATA%\VolvoApp\tray.json`, with the key encrypted using Windows DPAPI for the current user.
 - The icon shows the SoC number, with the background colour following the level (red < 20, yellow < 50, green) and a yellow dot while charging. The tooltip shows SoC, range and charging status.
 - Left-click opens a popup with SoC, charging status, cable state, range, target, and the time the car last updated. It refreshes if the data is older than 5 minutes.
 - Right-click menu (Norwegian UI): Oppdater, Innstillinger …, Start med Windows (writes `HKCU\...\Run`), Avslutt. All user-facing text and date/number formats are Norwegian (nb-NO).
 - It refreshes every 15 minutes (configurable, minimum 5) and pauses while the PC is locked or asleep. The first call after the proxy has scaled to zero can take 20–40 s, so the HTTP timeout is 90 s.
+
+## Garmin widget (`garmin/`)
+Connect IQ widget for the fēnix 7X Pro. The glance shows SoC and charging status. Opening it shows the detail view (SoC, charging status, cable, range, target, car update time) and fetches fresh data; press START to refresh. All text is Norwegian.
+- Tooling: JDK 17, Connect IQ SDK Manager (SDK + `fenix7xpro` device), and the VS Code "Monkey C" extension. A developer key is required at `%USERPROFILE%\.garmin\developer_key.der`. Keep it safe: updates to a sideloaded app must be signed with the same key.
+- `garmin\build.ps1` writes the git-ignored `garmin\resources\secrets\properties.xml`. It takes the proxy URL from `%APPDATA%\VolvoApp\tray.json` and the API and command keys from user-secrets `Proxy:ApiKey` and `Proxy:CommandKey`, then builds `garmin\bin\VolvoSoc.prg`. Sideloaded apps can't be configured from Garmin Connect, so the URL and keys are compiled in.
+```
+powershell -ExecutionPolicy Bypass -File garmin\build.ps1           # build
+powershell -ExecutionPolicy Bypass -File garmin\build.ps1 -Sim      # build + run in the simulator
+powershell -ExecutionPolicy Bypass -File garmin\build.ps1 -Deploy   # build + copy to a USB-connected watch (GARMIN\Apps)
+```
+- Manual sideload: connect the watch over USB, copy `VolvoSoc.prg` to `GARMIN\Apps`, then disconnect. The widget appears in the glance list.
+- A background temporal event fetches `/soc` every 15 minutes for the glance; background runs are limited to about 30 s. If the proxy is cold (20–40 s), that run can time out. It retries once immediately, since the first request has woken the proxy; otherwise the next run or opening the widget fills in the data. The detail view retries timeouts and 502/503/504 up to twice, 3 s apart ("Vekker proxyen …").
+- Error texts tell the paths apart: "Tidsavbrudd mot telefonen (-2/-3)" means the watch↔phone Bluetooth link timed out, "Tidsavbrudd mot proxyen (-300)" means the phone's HTTP request to the proxy timed out, and "Ingen telefon (Bluetooth)" (-104) means the phone isn't connected.
+- **Climate page:** press DOWN in the detail view (UP or BACK returns). It shows the outdoor temperature at the watch's last GPS position (needs the Positioning permission), "Klima på · ca. N min igjen" or "Klima av", and the last command result. START starts climatisation after a "Starte klima?" prompt with **Nei** preselected (UP/DOWN to choose), or stops it directly when it's on. The watch then polls every 5 s for up to 90 s ("Venter på bilen …"). The command key (`Proxy:CommandKey`) is compiled in by `build.ps1` like the API key.

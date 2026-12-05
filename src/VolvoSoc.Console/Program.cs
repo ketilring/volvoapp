@@ -10,7 +10,7 @@ var settings = config.GetSection("Volvo").Get<VolvoSettings>() ?? new VolvoSetti
 var cmd = args.FirstOrDefault()?.ToLowerInvariant();
 if (cmd is "-h" or "--help" or "help")
 {
-    Console.WriteLine("Usage: VolvoSoc.Console [status|login|logout|check]\n  (default) status: print battery state; logs in automatically if needed\n  check: probe the authorize URL without logging in");
+    Console.WriteLine("Usage: VolvoSoc.Console [status|login|logout|check|climate start|climate stop]\n  (default) status: print battery state; logs in automatically if needed\n  check: probe the authorize URL without logging in\n  climate start|stop: start or stop pre-climatisation (needs conve:climatization_start_stop)");
     return 0;
 }
 
@@ -24,7 +24,7 @@ try
     }
 
     settings.Validate();
-    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
     var auth = new VolvoAuth(settings, http);
 
     if (cmd == "check")
@@ -61,6 +61,21 @@ try
             return 1;
         }
     }
+
+    if (cmd == "climate")
+    {
+        var action = args.ElementAtOrDefault(1)?.ToLowerInvariant();
+        if (action is not ("start" or "stop"))
+        {
+            Console.Error.WriteLine("Usage: VolvoSoc.Console climate start|stop");
+            return 2;
+        }
+        Console.WriteLine($"Sending climatization-{action} (can take up to a minute)...");
+        var r = await client.ClimatizationAsync(vin, action == "start");
+        Console.WriteLine($"invokeStatus: {r.InvokeStatus}{(string.IsNullOrEmpty(r.Message) ? "" : " – " + r.Message)}");
+        return r.Succeeded ? 0 : 1;
+    }
+
     var e = await client.GetEnergyStateAsync(vin);
 
     Console.WriteLine($"VIN:               {vin}");

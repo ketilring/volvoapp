@@ -7,3 +7,7 @@ tokens.json.tmp
 secrets.json
 appsettings.Local.json
 Info.txt
+garmin/resources/secrets/
+*.der
+*.prg
+*.iq

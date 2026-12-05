@@ -1,0 +1,8 @@
+<resources>
+    <strings>
+        <string id="AppName">Volvo-batteri</string>
+        <string id="ProxyUrlTitle">Proxy-URL</string>
+        <string id="ApiKeyTitle">API-nøkkel</string>
+        <string id="CommandKeyTitle">Kommando-nøkkel</string>
+    </strings>
+</resources>

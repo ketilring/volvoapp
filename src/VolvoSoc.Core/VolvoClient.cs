@@ -29,15 +29,27 @@ public sealed class VolvoClient
     public Task<EnergyState> GetEnergyStateAsync(string vin) =>
         GetAsync<EnergyState>($"/energy/v2/vehicles/{vin}/state", EnergyAccept);
 
-    async Task<T> GetAsync<T>(string path, string accept)
+    /// <summary>Sends climatization-start or climatization-stop. Returns the car's invokeStatus (e.g. COMPLETED, REJECTED).</summary>
+    public async Task<CommandResult> ClimatizationAsync(string vin, bool start)
+    {
+        var cmd = start ? "climatization-start" : "climatization-stop";
+        var r = await SendAsync<CommandResponse>(HttpMethod.Post, $"/connected-vehicle/v2/vehicles/{vin}/commands/{cmd}", "application/json", "{}");
+        return r.Data ?? new CommandResult { InvokeStatus = "UNKNOWN" };
+    }
+
+    Task<T> GetAsync<T>(string path, string accept) => SendAsync<T>(HttpMethod.Get, path, accept, null);
+
+    async Task<T> SendAsync<T>(HttpMethod method, string path, string accept, string? jsonBody)
     {
         for (var attempt = 0; ; attempt++)
         {
             var token = await _auth.GetAccessTokenAsync(forceRefresh: attempt > 0);
-            using var req = new HttpRequestMessage(HttpMethod.Get, Base + path);
+            using var req = new HttpRequestMessage(method, Base + path);
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             req.Headers.Add("vcc-api-key", _s.VccApiKey);
             req.Headers.Accept.ParseAdd(accept);
+            if (jsonBody is not null)
+                req.Content = new StringContent(jsonBody, System.Text.Encoding.UTF8, "application/json");
             using var resp = await _http.SendAsync(req);
             var body = await resp.Content.ReadAsStringAsync();
 

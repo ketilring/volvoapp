@@ -1,0 +1,14 @@
+<resources>
+    <!-- Editable in Garmin Connect only when installed from the Connect IQ Store (e.g. as a beta app). -->
+    <settings>
+        <setting propertyKey="@Properties.ProxyUrl" title="@Strings.ProxyUrlTitle">
+            <settingConfig type="alphaNumeric"/>
+        </setting>
+        <setting propertyKey="@Properties.ApiKey" title="@Strings.ApiKeyTitle">
+            <settingConfig type="alphaNumeric"/>
+        </setting>
+        <setting propertyKey="@Properties.CommandKey" title="@Strings.CommandKeyTitle">
+            <settingConfig type="alphaNumeric"/>
+        </setting>
+    </settings>
+</resources>

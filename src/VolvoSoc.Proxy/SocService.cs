@@ -7,6 +7,13 @@ public sealed class ProxySettings
 {
     public string ApiKey { get; set; } = "";
     public int CacheMinutes { get; set; } = 5;
+    /// <summary>Second key required (X-Command-Key) for commands that act on the car. Empty disables commands.</summary>
+    public string CommandKey { get; set; } = "";
+    public int ClimateMinutes { get; set; } = 30;
+    public int CommandMinIntervalSeconds { get; set; } = 30;
+    public int CommandsPerHour { get; set; } = 10;
+    public int WeatherCacheMinutes { get; set; } = 30;
+    public string MetUserAgent { get; set; } = "VolvoSocProxy/1.0 (+https://github.com/ketilring/volvoapp)";
 }
 
 public sealed record SocResponse(

@@ -112,7 +112,7 @@ public sealed class VolvoAuth
         Console.WriteLine();
         Console.WriteLine("If Volvo shows \"Invalid Request\" or an error, check:");
         Console.WriteLine($"  - endpoint: {AuthorizeUrl} (new 'vid-' clients only work on auth.volvocars.com; 'dc-' clients use the legacy volvoid.eu endpoint)");
-        Console.WriteLine("  - error=invalid_scope: a scope isn't enabled for this client; adjust Volvo:Scopes (default 'openid energy:state:read')");
+        Console.WriteLine($"  - error=invalid_scope: a scope isn't enabled for this client; adjust Volvo:Scopes (default '{VolvoSettings.DefaultScopes}')");
         Console.WriteLine("  - redirect_uri must match the portal registration exactly (scheme, host, path, trailing slash)");
         Console.WriteLine("  - Volvo:ClientId must be the Client ID (not the VCC API key); PKCE S256 is sent automatically");
         Console.WriteLine();

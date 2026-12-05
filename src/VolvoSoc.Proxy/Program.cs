@@ -15,10 +15,13 @@ if (proxy.ApiKey.Length < 16)
 
 builder.Services.AddSingleton(volvo);
 builder.Services.AddSingleton(proxy);
-builder.Services.AddSingleton(new HttpClient { Timeout = TimeSpan.FromSeconds(30) });
+// Climate commands wait for the car's round-trip, which can take up to a minute.
+builder.Services.AddSingleton(new HttpClient { Timeout = TimeSpan.FromSeconds(90) });
 builder.Services.AddSingleton(sp => new VolvoAuth(volvo, sp.GetRequiredService<HttpClient>(), interactive: false));
 builder.Services.AddSingleton<VolvoClient>();
 builder.Services.AddSingleton<SocService>();
+builder.Services.AddSingleton<WeatherService>();
+builder.Services.AddSingleton<ClimateService>();
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -33,6 +36,17 @@ bool Authorized(HttpRequest req)
 {
     var given = req.Headers["X-Api-Key"].FirstOrDefault() ?? req.Query["key"].FirstOrDefault();
     return given is not null && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), expectedKey);
+}
+
+var commandKey = Encoding.UTF8.GetBytes(proxy.CommandKey);
+var commandsEnabled = proxy.CommandKey.Length >= 16;
+if (!commandsEnabled)
+    app.Logger.LogWarning("Proxy:CommandKey is not set (min 16 characters); climate commands are disabled.");
+bool CommandAuthorized(HttpRequest req)
+{
+    var given = req.Headers["X-Command-Key"].FirstOrDefault();
+    return commandsEnabled && given is not null &&
+           CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), commandKey);
 }
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
@@ -50,5 +64,39 @@ app.MapGet("/soc", async (HttpRequest req, SocService soc, ILogger<Program> log)
         return Results.Json(new { error = "upstream_unavailable" }, statusCode: StatusCodes.Status502BadGateway);
     }
 }).RequireRateLimiting("soc");
+
+app.MapGet("/climate", async (HttpRequest req, double? lat, double? lon, ClimateService climate, ILogger<Program> log) =>
+{
+    if (!Authorized(req)) return Results.Unauthorized();
+    if (lat is < -90 or > 90 || lon is < -180 or > 180) return Results.BadRequest(new { error = "bad_position" });
+    try
+    {
+        return Results.Ok(await climate.GetAsync(lat, lon));
+    }
+    catch (Exception ex)
+    {
+        log.LogError("Failed to get climate state: {Message}", ex.Message);
+        return Results.Json(new { error = "unavailable" }, statusCode: StatusCodes.Status502BadGateway);
+    }
+}).RequireRateLimiting("soc");
+
+IResult ClimateCommand(HttpContext ctx, ClimateService climate, bool start)
+{
+    if (!Authorized(ctx.Request)) return Results.Unauthorized();
+    if (!commandsEnabled) return Results.Json(new { error = "commands_disabled" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    if (!CommandAuthorized(ctx.Request)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    var caller = ctx.Connection.RemoteIpAddress?.ToString() ?? "?";
+    var (outcome, state) = climate.Command(start, caller);
+    return outcome switch
+    {
+        CommandOutcome.RateLimited => Results.Json(state, statusCode: StatusCodes.Status429TooManyRequests),
+        CommandOutcome.Busy => Results.Json(state, statusCode: StatusCodes.Status409Conflict),
+        CommandOutcome.Duplicate => Results.Ok(state),
+        _ => Results.Json(state, statusCode: StatusCodes.Status202Accepted),
+    };
+}
+
+app.MapPost("/climate/start", (HttpContext ctx, ClimateService c) => ClimateCommand(ctx, c, start: true));
+app.MapPost("/climate/stop", (HttpContext ctx, ClimateService c) => ClimateCommand(ctx, c, start: false));
 
 app.Run();

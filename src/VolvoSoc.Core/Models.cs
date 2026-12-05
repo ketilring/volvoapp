@@ -9,7 +9,8 @@ public sealed class VolvoSettings
     public string ClientSecret { get; set; } = "";
     public string VccApiKey { get; set; } = "";
     public string RedirectUri { get; set; } = "https://oauth.pstmn.io/v1/callback";
-    public string Scopes { get; set; } = "openid energy:state:read";
+    public const string DefaultScopes = "openid energy:state:read conve:climatization_start_stop";
+    public string Scopes { get; set; } = DefaultScopes;
     public string? Vin { get; set; }
     /// <summary>Path to tokens.json; defaults to %LOCALAPPDATA%\VolvoApp\tokens.json.</summary>
     public string? TokenPath { get; set; }
@@ -47,6 +48,20 @@ public sealed class VehicleList
 public sealed class VehicleRef
 {
     [JsonPropertyName("vin")] public string Vin { get; set; } = "";
+}
+
+public sealed class CommandResponse
+{
+    [JsonPropertyName("data")] public CommandResult? Data { get; set; }
+}
+
+public sealed class CommandResult
+{
+    [JsonPropertyName("vin")] public string? Vin { get; set; }
+    [JsonPropertyName("invokeStatus")] public string InvokeStatus { get; set; } = "UNKNOWN";
+    [JsonPropertyName("message")] public string? Message { get; set; }
+
+    public bool Succeeded => InvokeStatus is "COMPLETED" or "DELIVERED" or "SUCCESS" or "RUNNING";
 }
 
 public sealed class EnergyState
