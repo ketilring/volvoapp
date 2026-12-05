@@ -89,6 +89,8 @@ else { Run-Az containerapp secret set -g $ResourceGroup -n $App --secrets @secre
 $template = @{
     properties = @{
         template = @{
+            # Unique suffix forces a new revision, so a re-pushed :latest is actually pulled.
+            revisionSuffix = 'r' + (Get-Date -Format 'yyMMddHHmmss')
             containers = @(@{
                 name      = $App
                 image     = $Image
