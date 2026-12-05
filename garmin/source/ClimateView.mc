@@ -3,11 +3,12 @@ import Toybox.Communications;
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Position;
+import Toybox.System;
 import Toybox.Timer;
 import Toybox.WatchUi;
 
 // Page 2: outdoor temperature (met.no at the watch's last known position) and estimated climatisation state.
-// START toggles: start asks for confirmation, stop is sent directly. Commands are async on the proxy, so we poll.
+// START opens a Start/Stopp menu (START selects, BACK cancels); UP/DOWN only change page. Commands are async, so we poll.
 class ClimateView extends WatchUi.View {
     private const POLL_MS = 5000;
     private const MAX_POLLS = 18;      // ~90 s for the car round-trip
@@ -64,7 +65,7 @@ class ClimateView extends WatchUi.View {
             params["lat"] = pos[0].format("%.2f");
             params["lon"] = pos[1].format("%.2f");
         }
-        request("/climate", Communications.HTTP_REQUEST_METHOD_GET, params, false, method(:onGet));
+        Proxy.request("/climate", Communications.HTTP_REQUEST_METHOD_GET, params, false, method(:onGet));
     }
 
     // Last known GPS fix (rounded to ~1 km); null if the watch has never had one.
@@ -103,12 +104,11 @@ class ClimateView extends WatchUi.View {
 
     function toggle() as Void {
         if (busy()) { return; }
-        if (isOn()) {
-            send(false);
-        } else {
-            var c = new ClimateConfirmView();
-            WatchUi.pushView(c, new ClimateConfirmDelegate(self, c), WatchUi.SLIDE_IMMEDIATE);
-        }
+        var menu = new WatchUi.Menu2({:title => "Klima"});
+        menu.addItem(new WatchUi.MenuItem("Start klima", null, :start, null));
+        menu.addItem(new WatchUi.MenuItem("Stopp klima", null, :stop, null));
+        menu.setFocus(isOn() ? 1 : 0);
+        WatchUi.pushView(menu, new ClimateMenuDelegate(self), WatchUi.SLIDE_IMMEDIATE);
     }
 
     function send(start as Boolean) as Void {
@@ -121,7 +121,7 @@ class ClimateView extends WatchUi.View {
 
     function post() as Void {
         WatchUi.requestUpdate();
-        request(_pendingStart ? "/climate/start" : "/climate/stop",
+        Proxy.request(_pendingStart ? "/climate/start" : "/climate/stop",
             Communications.HTTP_REQUEST_METHOD_POST, {}, true, method(:onPost));
     }
 
@@ -136,29 +136,12 @@ class ClimateView extends WatchUi.View {
         }
         if (retry(code, method(:post))) { return; }
         _phase = :idle;
-        _error = commandError(code);
+        _error = Proxy.commandError(code);
         WatchUi.requestUpdate();
     }
 
     // ---- helpers -------------------------------------------------------------------
 
-    private function request(path as String, verb, params as Dictionary, command as Boolean, cb as Method) as Void {
-        var url = Application.Properties.getValue("ProxyUrl");
-        var key = Application.Properties.getValue("ApiKey");
-        if (url == null || key == null || url.equals("") || key.equals("")) {
-            cb.invoke(0, null);
-            return;
-        }
-        var headers = { "X-Api-Key" => key };
-        if (command) {
-            var ck = Application.Properties.getValue("CommandKey");
-            headers["X-Command-Key"] = ck != null ? ck : "";
-            headers["Content-Type"] = Communications.REQUEST_CONTENT_TYPE_JSON;
-        }
-        Communications.makeWebRequest(url + path, params,
-            { :method => verb, :headers => headers, :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON },
-            cb);
-    }
 
     private function retry(code as Number, m as Method) as Boolean {
         if (_attempt < MAX_RETRIES && SocRequest.retryable(code)) {
@@ -191,14 +174,6 @@ class ClimateView extends WatchUi.View {
         return "starting".equals(d["state"]) || "stopping".equals(d["state"]);
     }
 
-    private function commandError(code as Number) as String {
-        switch (code) {
-            case 403: return "Feil kommando-nøkkel (403)";
-            case 429: return "Vent litt før neste kommando";
-            case 503: return "Kommandoer er slått av (503)";
-        }
-        return Txt.error(code);
-    }
 
     // Text for the result of the last command; null when it simply succeeded.
     function resultText(d as Dictionary) as String? {
@@ -222,23 +197,22 @@ class ClimateView extends WatchUi.View {
         dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_BLACK);
         dc.clear();
 
-        // Page marker: up arrow back to the battery page.
-        dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.fillPolygon([[cx - 7, h * 0.07], [cx + 7, h * 0.07], [cx, h * 0.04]]);
-
+        // Centre the title/status/sub/temperature block above the footer.
+        var tinyH = dc.getFontHeight(Graphics.FONT_TINY);
+        var largeH = dc.getFontHeight(Graphics.FONT_LARGE);
+        var xtinyH = dc.getFontHeight(Graphics.FONT_XTINY);
+        var blockH = tinyH + tinyH / 4 + largeH + xtinyH * 3;
+        var titleY = (h * 0.44 - blockH / 2).toNumber();
+        if (titleY < h * 0.10) { titleY = (h * 0.10).toNumber(); }
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, h * 0.10, Graphics.FONT_TINY, "Klima", Graphics.TEXT_JUSTIFY_CENTER);
+        dc.drawText(cx, titleY, Graphics.FONT_TINY, "Klima", Graphics.TEXT_JUSTIFY_CENTER);
 
         var d = data();
-        var t = d != null ? d["outdoorC"] : null;
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, h * 0.21, Graphics.FONT_LARGE, t != null ? Txt.temp(t) : "--", Graphics.TEXT_JUSTIFY_CENTER);
-        var largeH = dc.getFontHeight(Graphics.FONT_LARGE);
-        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, h * 0.21 + largeH, Graphics.FONT_XTINY, t != null ? "ute nå (yr)" : "ute: ukjent posisjon", Graphics.TEXT_JUSTIFY_CENTER);
-
         var state = d != null ? d["state"] : null;
+        // Volvo's API can't report whether climatisation is running: "on" means a start sent
+        // from the watch within the assumed run time; it ends on stop or when the time runs out.
         var status;
+        var sub = "";
         var color = Graphics.COLOR_WHITE;
         if (_phase == :sending) {
             status = _pendingStart ? "Starter ..." : "Stopper ...";
@@ -247,28 +221,35 @@ class ClimateView extends WatchUi.View {
             status = "starting".equals(state) ? "Starter ..." : "Stopper ...";
             color = Graphics.COLOR_YELLOW;
         } else if ("on".equals(state)) {
-            status = "Klima på";
+            status = "Klima startet";
             color = Graphics.COLOR_GREEN;
+            if (d["minutesLeft"] != null) { sub = "ca. " + d["minutesLeft"].format("%d") + " min igjen"; }
         } else if ("off".equals(state)) {
-            status = "Klima av";
+            status = "Klima stoppet";
         } else {
             status = _phase == :loading ? "Henter ..." : "Ukjent";
         }
-        var statusY = h * 0.50;
-        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, statusY, Graphics.FONT_SMALL, status, Graphics.TEXT_JUSTIFY_CENTER);
-
-        var smallH = dc.getFontHeight(Graphics.FONT_SMALL);
-        var sub = "";
-        if ("on".equals(state) && d["minutesLeft"] != null) {
-            sub = "ca. " + d["minutesLeft"].format("%d") + " min igjen";
-        } else if (_phase == :waiting) {
+        if (_phase == :waiting) {
             sub = "Venter på bilen ...";
         } else if (_phase == :sending) {
             sub = _attempt > 0 ? "Vekker proxyen ... (" + (_attempt + 1) + "/" + (MAX_RETRIES + 1) + ")" : "Sender ...";
         }
+        // Status is the key information: largest font that fits the round screen.
+        var statusFont = Graphics.FONT_LARGE;
+        if (dc.getTextWidthInPixels(status, statusFont) > w * 0.80) { statusFont = Graphics.FONT_MEDIUM; }
+        if (dc.getTextWidthInPixels(status, statusFont) > w * 0.80) { statusFont = Graphics.FONT_SMALL; }
+        var statusY = titleY + tinyH + tinyH / 4;
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, statusY, statusFont, status, Graphics.TEXT_JUSTIFY_CENTER);
+
+        var subY = statusY + largeH;
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, statusY + smallH + smallH / 12, Graphics.FONT_XTINY, sub, Graphics.TEXT_JUSTIFY_CENTER);
+        dc.drawText(cx, subY, Graphics.FONT_XTINY, sub, Graphics.TEXT_JUSTIFY_CENTER);
+
+        var t = d != null ? d["outdoorC"] : null;
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, subY + xtinyH * 2, Graphics.FONT_XTINY,
+            t != null ? "Utetemperatur " + Txt.temp(t) : "Utetemperatur ukjent", Graphics.TEXT_JUSTIFY_CENTER);
 
         var footer;
         var footColor = Graphics.COLOR_LT_GRAY;
@@ -283,7 +264,7 @@ class ClimateView extends WatchUi.View {
             footer = resultText(d);
             footColor = Graphics.COLOR_ORANGE;
         } else {
-            footer = "on".equals(state) ? "START: stopp klima" : "START: start klima";
+            footer = "START: start/stopp klima";
         }
         dc.setColor(footColor, Graphics.COLOR_TRANSPARENT);
         Txt.drawFit(dc, cx, h * 0.80, w * 0.72, footer);
@@ -298,83 +279,33 @@ class ClimateDelegate extends WatchUi.BehaviorDelegate {
         _view = view;
     }
 
+    // UP/DOWN are left to the ViewLoop (page navigation); commands are only sent from the START menu.
     function onSelect() as Boolean {
         _view.toggle();
         return true;
     }
-
-    function onPreviousPage() as Boolean {
-        WatchUi.popView(WatchUi.SLIDE_DOWN);
-        return true;
-    }
-
-    function onNextPage() as Boolean {
-        _view.load();
-        return true;
-    }
 }
 
-class ClimateConfirmDelegate extends WatchUi.BehaviorDelegate {
+// Native menu: UP/DOWN move, START sends the selected command, BACK cancels.
+class ClimateMenuDelegate extends WatchUi.Menu2InputDelegate {
+    private const GUARD_MS = 700;   // ignore a double press on START that opened the menu
     private var _view as ClimateView;
-    private var _confirm as ClimateConfirmView;
+    private var _shownAt as Number;
 
-    function initialize(view as ClimateView, confirm as ClimateConfirmView) {
-        BehaviorDelegate.initialize();
+    function initialize(view as ClimateView) {
+        Menu2InputDelegate.initialize();
         _view = view;
-        _confirm = confirm;
+        _shownAt = System.getTimer();
     }
 
-    function onNextPage() as Boolean { _confirm.toggleChoice(); return true; }
-    function onPreviousPage() as Boolean { _confirm.toggleChoice(); return true; }
-
-    function onSelect() as Boolean {
-        var yes = _confirm.yes;
+    function onSelect(item as WatchUi.MenuItem) as Void {
+        if (System.getTimer() - _shownAt < GUARD_MS) { return; }
         // Send before popping: onShow skips its refresh while a command is in flight.
-        if (yes) { _view.send(true); }
+        _view.send(item.getId() == :start);
         WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
-        return true;
     }
 
-    function onBack() as Boolean {
+    function onBack() as Void {
         WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
-        return true;
-    }
-}
-
-// Norwegian yes/no prompt with "Nei" preselected, so a double press on START never starts the car.
-class ClimateConfirmView extends WatchUi.View {
-    var yes as Boolean = false;
-
-    function initialize() {
-        View.initialize();
-    }
-
-    function toggleChoice() as Void {
-        yes = !yes;
-        WatchUi.requestUpdate();
-    }
-
-    function onUpdate(dc as Graphics.Dc) as Void {
-        var w = dc.getWidth();
-        var h = dc.getHeight();
-        var cx = w / 2;
-        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_BLACK);
-        dc.clear();
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, h * 0.24, Graphics.FONT_MEDIUM, "Starte klima?", Graphics.TEXT_JUSTIFY_CENTER);
-        option(dc, cx, h * 0.44, w * 0.5, "Nei", !yes);
-        option(dc, cx, h * 0.60, w * 0.5, "Ja", yes);
-        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, h * 0.80, Graphics.FONT_XTINY, "OPP/NED: velg · START: ok", Graphics.TEXT_JUSTIFY_CENTER);
-    }
-
-    private function option(dc as Graphics.Dc, cx, y, bw, text as String, selected as Boolean) as Void {
-        var fh = dc.getFontHeight(Graphics.FONT_SMALL);
-        if (selected) {
-            dc.setColor(Graphics.COLOR_BLUE, Graphics.COLOR_TRANSPARENT);
-            dc.fillRoundedRectangle(cx - bw / 2, y - 2, bw, fh + 4, 8);
-        }
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, y, Graphics.FONT_SMALL, text, Graphics.TEXT_JUSTIFY_CENTER);
     }
 }

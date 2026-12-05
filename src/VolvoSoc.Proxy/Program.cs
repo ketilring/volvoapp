@@ -22,6 +22,7 @@ builder.Services.AddSingleton<VolvoClient>();
 builder.Services.AddSingleton<SocService>();
 builder.Services.AddSingleton<WeatherService>();
 builder.Services.AddSingleton<ClimateService>();
+builder.Services.AddSingleton<StatusService>();
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -41,7 +42,7 @@ bool Authorized(HttpRequest req)
 var commandKey = Encoding.UTF8.GetBytes(proxy.CommandKey);
 var commandsEnabled = proxy.CommandKey.Length >= 16;
 if (!commandsEnabled)
-    app.Logger.LogWarning("Proxy:CommandKey is not set (min 16 characters); climate commands are disabled.");
+    app.Logger.LogWarning("Proxy:CommandKey is not set (min 16 characters); commands (climate, flash) are disabled.");
 bool CommandAuthorized(HttpRequest req)
 {
     var given = req.Headers["X-Command-Key"].FirstOrDefault();
@@ -98,5 +99,29 @@ IResult ClimateCommand(HttpContext ctx, ClimateService climate, bool start)
 
 app.MapPost("/climate/start", (HttpContext ctx, ClimateService c) => ClimateCommand(ctx, c, start: true));
 app.MapPost("/climate/stop", (HttpContext ctx, ClimateService c) => ClimateCommand(ctx, c, start: false));
+
+app.MapGet("/status", async (HttpRequest req, StatusService status, ILogger<Program> log) =>
+{
+    if (!Authorized(req)) return Results.Unauthorized();
+    try
+    {
+        return Results.Ok(await status.GetAsync());
+    }
+    catch (Exception ex)
+    {
+        log.LogError("Failed to get status: {Message}", ex.Message);
+        return Results.Json(new { error = "upstream_unavailable" }, statusCode: StatusCodes.Status502BadGateway);
+    }
+}).RequireRateLimiting("soc");
+
+app.MapPost("/flash", async (HttpContext ctx, StatusService status) =>
+{
+    if (!Authorized(ctx.Request)) return Results.Unauthorized();
+    if (!commandsEnabled) return Results.Json(new { error = "commands_disabled" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    if (!CommandAuthorized(ctx.Request)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    var r = await status.FlashAsync(ctx.Connection.RemoteIpAddress?.ToString() ?? "?");
+    if (r is null) return Results.Json(new { error = "rate_limited" }, statusCode: StatusCodes.Status429TooManyRequests);
+    return r.Result == "COMPLETED" ? Results.Ok(r) : Results.Json(r, statusCode: StatusCodes.Status502BadGateway);
+});
 
 app.Run();

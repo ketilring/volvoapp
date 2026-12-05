@@ -37,6 +37,21 @@ public sealed class VolvoClient
         return r.Data ?? new CommandResult { InvokeStatus = "UNKNOWN" };
     }
 
+    /// <summary>Doors, hood, tailgate, tank lid and centralLock. Keys are Volvo's field names.</summary>
+    public async Task<Dictionary<string, CvField>> GetDoorsAsync(string vin) =>
+        (await GetAsync<CvData>($"/connected-vehicle/v2/vehicles/{vin}/doors", "application/json")).Data ?? new();
+
+    /// <summary>Windows and sunroof. Keys are Volvo's field names.</summary>
+    public async Task<Dictionary<string, CvField>> GetWindowsAsync(string vin) =>
+        (await GetAsync<CvData>($"/connected-vehicle/v2/vehicles/{vin}/windows", "application/json")).Data ?? new();
+
+    /// <summary>Flashes the exterior lights.</summary>
+    public async Task<CommandResult> FlashAsync(string vin)
+    {
+        var r = await SendAsync<CommandResponse>(HttpMethod.Post, $"/connected-vehicle/v2/vehicles/{vin}/commands/flash", "application/json", "{}");
+        return r.Data ?? new CommandResult { InvokeStatus = "UNKNOWN" };
+    }
+
     Task<T> GetAsync<T>(string path, string accept) => SendAsync<T>(HttpMethod.Get, path, accept, null);
 
     async Task<T> SendAsync<T>(HttpMethod method, string path, string accept, string? jsonBody)

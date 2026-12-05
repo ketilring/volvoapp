@@ -9,7 +9,7 @@ public sealed class VolvoSettings
     public string ClientSecret { get; set; } = "";
     public string VccApiKey { get; set; } = "";
     public string RedirectUri { get; set; } = "https://oauth.pstmn.io/v1/callback";
-    public const string DefaultScopes = "openid energy:state:read conve:climatization_start_stop";
+    public const string DefaultScopes = "openid energy:state:read conve:climatization_start_stop conve:doors_status conve:windows_status conve:honk_flash";
     public string Scopes { get; set; } = DefaultScopes;
     public string? Vin { get; set; }
     /// <summary>Path to tokens.json; defaults to %LOCALAPPDATA%\VolvoApp\tokens.json.</summary>
@@ -62,6 +62,50 @@ public sealed class CommandResult
     [JsonPropertyName("message")] public string? Message { get; set; }
 
     public bool Succeeded => InvokeStatus is "COMPLETED" or "DELIVERED" or "SUCCESS" or "RUNNING";
+}
+
+public sealed class CvData
+{
+    [JsonPropertyName("data")] public Dictionary<string, CvField>? Data { get; set; }
+}
+
+/// <summary>A Connected Vehicle v2 status value, e.g. { "value": "OPEN", "timestamp": "..." }.</summary>
+public sealed class CvField
+{
+    [JsonPropertyName("value")] public string? Value { get; set; }
+    [JsonPropertyName("timestamp")] public DateTimeOffset? Timestamp { get; set; }
+
+    public bool IsOpen => Value is "OPEN" or "AJAR";
+}
+
+/// <summary>Lock, doors and windows summarised for display.</summary>
+public sealed class CarStatus
+{
+    static readonly string[] DoorKeys = ["frontLeftDoor", "frontRightDoor", "rearLeftDoor", "rearRightDoor", "tailGate", "hood", "tankLid"];
+    static readonly string[] WindowKeys = ["frontLeftWindow", "frontRightWindow", "rearLeftWindow", "rearRightWindow", "sunroof"];
+
+    /// <summary>true = LOCKED, false = UNLOCKED, null = unknown or not permitted.</summary>
+    public bool? Locked { get; init; }
+    public List<string> OpenDoors { get; init; } = new();
+    public List<string> OpenWindows { get; init; } = new();
+    public DateTimeOffset? UpdatedAt { get; init; }
+
+    public static CarStatus From(Dictionary<string, CvField>? doors, Dictionary<string, CvField>? windows)
+    {
+        doors ??= new();
+        windows ??= new();
+        bool? locked = doors.TryGetValue("centralLock", out var l)
+            ? l.Value switch { "LOCKED" => true, "UNLOCKED" => false, _ => null }
+            : null;
+        var times = doors.Values.Concat(windows.Values).Select(f => f.Timestamp).Where(t => t is not null);
+        return new CarStatus
+        {
+            Locked = locked,
+            OpenDoors = DoorKeys.Where(k => doors.TryGetValue(k, out var f) && f.IsOpen).ToList(),
+            OpenWindows = WindowKeys.Where(k => windows.TryGetValue(k, out var f) && f.IsOpen).ToList(),
+            UpdatedAt = times.Max(),
+        };
+    }
 }
 
 public sealed class EnergyState

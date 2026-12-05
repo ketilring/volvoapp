@@ -123,9 +123,6 @@ class DetailView extends WatchUi.View {
         dc.setColor(footColor, Graphics.COLOR_TRANSPARENT);
         Txt.drawFit(dc, cx, h * 0.80, w * 0.72, footer);
 
-        // Page marker: down arrow to the climate page.
-        dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.fillPolygon([[cx - 7, h * 0.93], [cx + 7, h * 0.93], [cx, h * 0.96]]);
     }
 }
 
@@ -139,12 +136,6 @@ class DetailDelegate extends WatchUi.BehaviorDelegate {
 
     function onSelect() as Boolean {
         _view.refresh();
-        return true;
-    }
-
-    function onNextPage() as Boolean {
-        var v = new ClimateView();
-        WatchUi.pushView(v, new ClimateDelegate(v), WatchUi.SLIDE_UP);
         return true;
     }
 }

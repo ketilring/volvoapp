@@ -72,7 +72,7 @@ public sealed class VolvoAuth
     public string BuildAuthorizeUrl(string clientId, string state, string challenge) =>
         $"{AuthorizeUrl}?response_type=code&client_id={Uri.EscapeDataString(clientId)}" +
         $"&redirect_uri={Uri.EscapeDataString(_s.RedirectUri)}&scope={Uri.EscapeDataString(_s.Scopes)}&state={state}" +
-        $"&code_challenge={challenge}&code_challenge_method=S256";
+        $"&code_challenge={challenge}&code_challenge_method=S256&prompt=login";
 
     public async Task<string> CheckAuthorizeUrlAsync()
     {
@@ -131,6 +131,38 @@ public sealed class VolvoAuth
         Save(tokens);
     }
 
+    string PendingPath => Path.Combine(Path.GetDirectoryName(TokenPath)!, "login-pending.json");
+
+    /// <summary>Step 1 of a two-step login: opens the browser and saves state + PKCE verifier for <see cref="FinishLoginAsync"/>.</summary>
+    public string StartLogin()
+    {
+        var state = Guid.NewGuid().ToString("N");
+        var (verifier, challenge) = CreatePkce();
+        Directory.CreateDirectory(Path.GetDirectoryName(PendingPath)!);
+        File.WriteAllText(PendingPath, JsonSerializer.Serialize(new Dictionary<string, string> { ["state"] = state, ["verifier"] = verifier }));
+        var url = BuildAuthorizeUrl(_s.ClientId, state, challenge);
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+        catch { Console.WriteLine("Browser launch failed; run 'login' for the interactive flow instead."); }
+        return PendingPath;
+    }
+
+    /// <summary>Step 2: exchanges the code from the pasted redirect URL using the saved state + verifier.</summary>
+    public async Task FinishLoginAsync(string callbackUrl)
+    {
+        if (!File.Exists(PendingPath)) throw new InvalidOperationException("No pending login; run 'login --start' first.");
+        var pending = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(PendingPath))!;
+        var code = ParseCallback(callbackUrl.Trim().Trim('"'), pending["state"]);
+        var tokens = await PostTokenAsync(new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code",
+            ["code"] = code,
+            ["redirect_uri"] = _s.RedirectUri,
+            ["code_verifier"] = pending["verifier"],
+        });
+        Save(tokens);
+        File.Delete(PendingPath);
+    }
+
     async Task<string> WaitForCodeAsync(string expectedState)
     {
         var redirect = new Uri(_s.RedirectUri);
@@ -169,7 +201,11 @@ public sealed class VolvoAuth
             callbackUrl = Console.ReadLine()?.Trim();
         }
         if (string.IsNullOrEmpty(callbackUrl)) throw new InvalidOperationException("No authorization code received.");
+        return ParseCallback(callbackUrl, expectedState);
+    }
 
+    static string ParseCallback(string callbackUrl, string expectedState)
+    {
         if (!callbackUrl.Contains('?') && !callbackUrl.Contains('='))
             return callbackUrl;
 

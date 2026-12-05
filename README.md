@@ -25,6 +25,8 @@ dotnet run --project src\VolvoSoc.Console -- login   # force new login
 dotnet run --project src\VolvoSoc.Console -- logout  # delete stored tokens
 dotnet run --project src\VolvoSoc.Console -- check   # probe the authorize URL (no login)
 dotnet run --project src\VolvoSoc.Console -- climate start   # start pre-climatisation (climate stop to stop)
+dotnet run --project src\VolvoSoc.Console -- doors   # raw door/lock and window values
+dotnet run --project src\VolvoSoc.Console -- flash   # flash the exterior lights
 ```
 Login is manual: the app opens the authorize URL, you log in, the browser lands on the redirect URL (the page may 404), and you paste the full URL from the address bar (or just the code) into the console. The `state` value is validated. If the redirect URI is a plain `http://localhost` or `http://127.0.0.1` address, the app instead listens on it automatically.
 
@@ -32,7 +34,7 @@ Tokens are stored in `%LOCALAPPDATA%\VolvoApp\tokens.json` and refreshed automat
 
 Volvo ID has migrated to a new IAM (Keycloak). New clients (`vid-…`) authenticate at `https://auth.volvocars.com/realms/volvocars/protocol/openid-connect/auth` and `/token`; legacy `dc-…` clients still use `https://volvoid.eu.volvocars.com/as/...`. The app picks the endpoint from the client id prefix and uses PKCE (S256) plus client_secret_basic.
 
-Scopes default to `openid energy:state:read conve:climatization_start_stop`; override with `Volvo:Scopes` (space-separated), e.g. add `conve:vehicle_relation` if it's enabled for your client. Without that scope the vehicle list call fails, so set `Volvo:Vin`. `login` prints the authorize request (client id masked) and troubleshooting hints; `check` requests the authorize URL once (no redirect) and reports whether Volvo rejects it (e.g. `error=invalid_scope`).
+Scopes default to `openid energy:state:read conve:climatization_start_stop conve:doors_status conve:windows_status conve:honk_flash`. The scopes a client may request are fixed by what was ticked under **Publish application**; `conve:lock_status` is not enabled for this client, and in practice `/doors` (doors + central lock) then returns 403 even with `conve:doors_status`, so lock and door state show as unknown; `/windows` works. Override with `Volvo:Scopes` (space-separated), e.g. add `conve:vehicle_relation` if it's enabled for your client. Without that scope the vehicle list call fails, so set `Volvo:Vin`. `login` prints the authorize request (client id masked) and troubleshooting hints; `check` requests the authorize URL once (no redirect) and reports whether Volvo rejects it (e.g. `error=invalid_scope`).
 
 The API returns the last known cloud state, which can lag when the car sleeps.
 
@@ -66,6 +68,17 @@ curl -X POST -H "X-Api-Key: <key>" -H "X-Command-Key: <command key>" https://loc
 - Commands are asynchronous: `POST` returns 202 (`starting`/`stopping`) and the car's answer (10–60 s) shows up in `GET /climate` as `lastResult` (`COMPLETED`, `REJECTED`, `CAR_OFFLINE`, `TIMEOUT`, `FORBIDDEN`, `ERROR`). 409 means a command is already running.
 - Security: commands need both `X-Api-Key` and `X-Command-Key` (403 otherwise; 503 if `Proxy:CommandKey` isn't set), POST only, at most one per 30 s and 10 per hour (429), a repeated start within 60 s is ignored, and every command is logged with the caller's IP.
 - Outdoor temperature comes from MET Norway's locationforecast (yr) for the `lat`/`lon` sent by the watch (its last known GPS fix), rounded to 2 decimals (~1 km) and cached for 30 minutes. Without coordinates the last stored position is used. The car's own position would need the Location API (`location:read`), which isn't enabled for this client.
+
+### Status and flash (`/status`, `/flash`)
+```
+curl -H "X-Api-Key: <key>" https://localhost:7068/status
+curl -X POST -H "X-Api-Key: <key>" -H "X-Command-Key: <command key>" https://localhost:7068/flash
+```
+```json
+{"locked":true,"openDoors":[],"openWindows":["sunroof"],"updatedAt":"…","lastFlashAt":null,"lastFlashResult":null}
+```
+- `GET /status` reads Connected Vehicle `/doors` and `/windows` in parallel and caches the result for 60 s. `openDoors`/`openWindows` list Volvo keys whose value is `OPEN` or `AJAR`; a list is `null` if that call failed. `locked` comes from `centralLock` in `/doors` (`null` if missing or unknown). Needs `conve:doors_status` and `conve:windows_status`.
+- `POST /flash` flashes the exterior lights (`conve:honk_flash`) and waits for the car's answer: 200 `{"result":"COMPLETED"}`, or 502 with another `result` (`REJECTED`, `CAR_OFFLINE`, `TIMEOUT`, `FORBIDDEN`, `ERROR`). Same command key, rate limits and logging as the climate commands (separate counters).
 
 ## Deploy the proxy to Azure Container Apps
 The image is built by GitHub Actions (`.github/workflows/proxy-image.yml`) and published to `ghcr.io/ketilring/volvosoc-proxy` (make the package public once under GitHub → Packages → Package settings). Local test: `docker --context desktop-linux build -t volvosoc-proxy .`
@@ -110,4 +123,6 @@ powershell -ExecutionPolicy Bypass -File garmin\build.ps1 -Deploy   # build + co
 - Manual sideload: connect the watch over USB, copy `VolvoSoc.prg` to `GARMIN\Apps`, then disconnect. The widget appears in the glance list.
 - A background temporal event fetches `/soc` every 15 minutes for the glance; background runs are limited to about 30 s. If the proxy is cold (20–40 s), that run can time out. It retries once immediately, since the first request has woken the proxy; otherwise the next run or opening the widget fills in the data. The detail view retries timeouts and 502/503/504 up to twice, 3 s apart ("Vekker proxyen …").
 - Error texts tell the paths apart: "Tidsavbrudd mot telefonen (-2/-3)" means the watch↔phone Bluetooth link timed out, "Tidsavbrudd mot proxyen (-300)" means the phone's HTTP request to the proxy timed out, and "Ingen telefon (Bluetooth)" (-104) means the phone isn't connected.
-- **Climate page:** press DOWN in the detail view (UP or BACK returns). It shows the outdoor temperature at the watch's last GPS position (needs the Positioning permission), "Klima på · ca. N min igjen" or "Klima av", and the last command result. START starts climatisation after a "Starte klima?" prompt with **Nei** preselected (UP/DOWN to choose), or stops it directly when it's on. The watch then polls every 5 s for up to 90 s ("Venter på bilen …"). The command key (`Proxy:CommandKey`) is compiled in by `build.ps1` like the API key.
+- **Pages:** Batteri → Klima → Status in a native `ViewLoop` (no wrap). UP/DOWN or swipe change page and never send commands; the watch shows its native page indicator on the left (an arc with the current page in blue) for a few seconds after each page change. BACK exits.
+- **Climate page:** It shows the title, the status in large text ("Klima startet", "Starter …", "Klima stoppet"), "ca. N min igjen", and a smaller "Utetemperatur 5,9 °C" at the watch's last GPS position (needs the Positioning permission), plus the last command result. Volvo's v2 APIs can't report whether climatisation is actually running, so "Klima startet" means a start was sent from the watch within the assumed 30-minute run time; it turns to "Klima stoppet" after a stop or when the time runs out. A stop made in the car isn't detected. START opens a menu with "Start klima" and "Stopp klima" whatever the status (the logical choice is preselected): UP/DOWN move, START sends the selected command, BACK cancels. A START press within 0.7 s of the menu opening is ignored, so a double press can't send a command. The watch then polls every 5 s for up to 90 s ("Venter på bilen …"). The command key (`Proxy:CommandKey`) is compiled in by `build.ps1` like the API key.
+- **Status page:** "Låst" (green), "Ulåst" (orange) or "Lås: ukjent", then open doors ("Åpen: bagasjelokk", "Alle dører lukket") and windows ("Vindu åpent: soltak", "Alle vinduer lukket") in Norwegian, and when the car last reported. START opens a menu with "Blink" (same 0.7 s guard); the watch then shows "Blinker …" and "Bilen blinket" or the error. Blink is not retried automatically, so one press can't flash the car twice.
