@@ -8,12 +8,12 @@
   - az login (interactive) and the containerapp extension
   - The image exists and is public: ghcr.io/ketilring/volvosoc-proxy:latest
     (built by .github/workflows/proxy-image.yml)
-  - A seed tokens.json from a separate console login, e.g.
+  - Optional: a seed tokens.json from a separate console login (can be uploaded later), e.g.
       $env:Volvo__TokenPath = "$env:TEMP\tokens.azure.json"
       dotnet run --project src\VolvoSoc.Console -- login
 #>
 param(
-    [Parameter(Mandatory)] [string] $SeedTokens,
+    [string] $SeedTokens = '',
     [string] $ResourceGroup = 'rg-volvoapp',
     [string] $Location = 'northeurope',
     [string] $Environment = 'cae-volvoapp',
@@ -23,9 +23,15 @@ param(
     [string] $Image = 'ghcr.io/ketilring/volvosoc-proxy:latest'
 )
 $ErrorActionPreference = 'Stop'
-function Az { $out = & az @args; if ($LASTEXITCODE -ne 0) { throw "az $($args[0..1] -join ' ') failed" }; $out }
+function Run-Az {
+    $ErrorActionPreference = 'Continue'   # az writes warnings to stderr
+    $out = & az.cmd @args --only-show-errors 2>$null
+    if ($LASTEXITCODE -ne 0) { throw "az $($args[0..2] -join ' ') failed (exit $LASTEXITCODE)" }
+    $out
+}
+function Exists { $ErrorActionPreference = 'Continue'; & az.cmd @args --only-show-errors -o none 2>$null; $LASTEXITCODE -eq 0 }
 
-if (-not (Test-Path $SeedTokens)) { throw "Seed tokens not found: $SeedTokens" }
+if ($SeedTokens -and -not (Test-Path $SeedTokens)) { throw "Seed tokens not found: $SeedTokens" }
 $secretsFile = "$env:APPDATA\Microsoft\UserSecrets\bb7af28b-d65b-4d6f-b442-10fd490d8479\secrets.json"
 $us = Get-Content $secretsFile -Raw | ConvertFrom-Json
 function Secret([string] $k) {
@@ -42,38 +48,40 @@ $cfg = [ordered]@{
 }
 
 if (-not $StorageAccount) {
-    $sub = Az account show --query id -o tsv
+    $sub = Run-Az account show --query id -o tsv
     $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes("$sub/$ResourceGroup"))).Replace('-', '').ToLower()
     $StorageAccount = 'stvolvoapp' + $hash.Substring(0, 8)
 }
 
 Write-Host "Registering resource providers..."
-Az provider register -n Microsoft.App --wait | Out-Null
-Az provider register -n Microsoft.Storage --wait | Out-Null
+Run-Az provider register -n Microsoft.App --wait | Out-Null
+Run-Az provider register -n Microsoft.Storage --wait | Out-Null
 
 Write-Host "Resource group $ResourceGroup ($Location)"
-Az group create -n $ResourceGroup -l $Location -o none
+Run-Az group create -n $ResourceGroup -l $Location -o none
 
 Write-Host "Storage account $StorageAccount + share $Share"
-Az storage account create -g $ResourceGroup -n $StorageAccount -l $Location --sku Standard_LRS --kind StorageV2 `
+Run-Az storage account create -g $ResourceGroup -n $StorageAccount -l $Location --sku Standard_LRS --kind StorageV2 `
     --min-tls-version TLS1_2 --https-only true --allow-blob-public-access false -o none
-Az storage share-rm create -g $ResourceGroup --storage-account $StorageAccount -n $Share --quota 1 -o none
-$storageKey = Az storage account keys list -g $ResourceGroup -n $StorageAccount --query '[0].value' -o tsv
-Az storage file upload --account-name $StorageAccount --account-key $storageKey --share-name $Share `
-    --source $SeedTokens --path tokens.json --only-show-errors -o none
+if (-not (Exists storage share-rm show -g $ResourceGroup --storage-account $StorageAccount -n $Share)) { Run-Az storage share-rm create -g $ResourceGroup --storage-account $StorageAccount -n $Share --quota 1 -o none }
+$storageKey = Run-Az storage account keys list -g $ResourceGroup -n $StorageAccount --query '[0].value' -o tsv
+if ($SeedTokens) {
+    Run-Az storage file upload --account-name $StorageAccount --account-key $storageKey --share-name $Share `
+        --source $SeedTokens --path tokens.json --only-show-errors -o none
+} else { Write-Host "  (no -SeedTokens: upload tokens.json to the share later)" }
 
 Write-Host "Container Apps environment $Environment"
-Az containerapp env create -g $ResourceGroup -n $Environment -l $Location --logs-destination none -o none
-Az containerapp env storage set -g $ResourceGroup -n $Environment --storage-name tokens `
+if (-not (Exists containerapp env show -g $ResourceGroup -n $Environment)) { Run-Az containerapp env create -g $ResourceGroup -n $Environment -l $Location --logs-destination none -o none }
+Run-Az containerapp env storage set -g $ResourceGroup -n $Environment --storage-name tokens `
     --storage-type AzureFile --azure-file-account-name $StorageAccount --azure-file-account-key $storageKey `
     --azure-file-share-name $Share --access-mode ReadWrite -o none
 
 Write-Host "Container app $App"
 $secretArgs = $cfg.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }
-Az containerapp create -g $ResourceGroup -n $App --environment $Environment --image $Image `
+if (-not (Exists containerapp show -g $ResourceGroup -n $App)) { Run-Az containerapp create -g $ResourceGroup -n $App --environment $Environment --image $Image `
     --ingress external --target-port 8080 --transport auto `
     --cpu 0.25 --memory 0.5Gi --min-replicas 0 --max-replicas 1 `
-    --secrets @secretArgs -o none
+    --secrets @secretArgs -o none }
 
 # Template with env vars (secretref) and the Azure Files volume; the CLI has no volume flags.
 $template = @{
@@ -101,10 +109,10 @@ $template = @{
 }
 $body = Join-Path $env:TEMP 'volvosoc-template.json'
 $template | ConvertTo-Json -Depth 10 | Set-Content $body -Encoding utf8
-$appId = Az containerapp show -g $ResourceGroup -n $App --query id -o tsv
-try { Az rest --method patch --url "https://management.azure.com${appId}?api-version=2024-03-01" --body "@$body" -o none }
+$appId = Run-Az containerapp show -g $ResourceGroup -n $App --query id -o tsv
+try { Run-Az rest --method patch --url "https://management.azure.com${appId}?api-version=2024-03-01" --body "@$body" -o none }
 finally { Remove-Item $body -ErrorAction SilentlyContinue }
 
-$fqdn = Az containerapp show -g $ResourceGroup -n $App --query properties.configuration.ingress.fqdn -o tsv
+$fqdn = Run-Az containerapp show -g $ResourceGroup -n $App --query properties.configuration.ingress.fqdn -o tsv
 Write-Host "`nDeployed: https://$fqdn/soc  (header X-Api-Key, or ?key=)"
 Write-Host "Health:   https://$fqdn/health"
