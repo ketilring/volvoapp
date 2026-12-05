@@ -68,3 +68,15 @@ The image is built by GitHub Actions (`.github/workflows/proxy-image.yml`) and p
 Resources (northeurope): resource group `rg-volvoapp`, storage account `stvolvoapp<hash>` with Azure Files share `volvodata` (1 GiB, mounted at `/data`), Container Apps environment `cae-volvoapp` (no Log Analytics) and app `volvosoc-proxy` (0.25 vCPU / 0.5 GiB, 0–1 replicas, external HTTPS ingress on `*.azurecontainerapps.io`). Secrets are Container App secrets referenced by env vars.
 
 To re-seed later: `az storage file upload --account-name <account> --share-name volvodata --source <tokens.json> --path tokens.json`, then restart (`az containerapp revision restart -g rg-volvoapp -n volvosoc-proxy --revision <name>`) or let it scale to zero. Logs: `az containerapp logs show -g rg-volvoapp -n volvosoc-proxy --follow`. Remove everything: `az group delete -n rg-volvoapp`.
+
+## Tray app (`src\VolvoSoc.Tray`)
+Windows notification-area icon (WinForms, `net11.0-windows`) that reads the Azure proxy's `/soc`, so the PC needs no Volvo tokens.
+```
+dotnet run --project src\VolvoSoc.Tray
+dotnet publish src\VolvoSoc.Tray -c Release -r win-x64 --self-contained false -o publish\tray   # VolvoSocTray.exe
+```
+- First run opens **Settings**: proxy URL (e.g. `https://volvosoc-proxy.<id>.northeurope.azurecontainerapps.io`) and the `Proxy:ApiKey`. They are saved in `%APPDATA%\VolvoApp\tray.json`, with the key encrypted using Windows DPAPI for the current user.
+- The icon shows the SoC number, with the background colour following the level (red < 20, yellow < 50, green) and a yellow dot while charging. The tooltip shows SoC, range and charging status.
+- Left-click opens a popup with SoC, charging status, cable state, range, target, and the time the car last updated. It refreshes if the data is older than 5 minutes.
+- Right-click menu (Norwegian UI): Oppdater, Innstillinger …, Start med Windows (writes `HKCU\...\Run`), Avslutt. All user-facing text and date/number formats are Norwegian (nb-NO).
+- It refreshes every 15 minutes (configurable, minimum 5) and pauses while the PC is locked or asleep. The first call after the proxy has scaled to zero can take 20–40 s, so the HTTP timeout is 90 s.

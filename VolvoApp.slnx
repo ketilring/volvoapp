@@ -3,5 +3,6 @@
     <Project Path="src/VolvoSoc.Console/VolvoSoc.Console.csproj" />
     <Project Path="src/VolvoSoc.Core/VolvoSoc.Core.csproj" />
     <Project Path="src/VolvoSoc.Proxy/VolvoSoc.Proxy.csproj" />
+    <Project Path="src/VolvoSoc.Tray/VolvoSoc.Tray.csproj" />
   </Folder>
 </Solution>

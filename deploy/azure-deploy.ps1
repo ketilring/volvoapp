@@ -100,7 +100,7 @@ $template = @{
                     @{ name = 'Volvo__TokenPath';    value = '/data/tokens.json' }
                 )
                 volumeMounts = @(@{ volumeName = 'tokens'; mountPath = '/data' })
-                probes = @(@{ type = 'Readiness'; httpGet = @{ path = '/health'; port = 8080 } })
+                probes = @(@{ type = 'Readiness'; httpGet = @{ path = '/health'; port = 8080 }; initialDelaySeconds = 1; periodSeconds = 1; timeoutSeconds = 1; failureThreshold = 48 })
             })
             volumes = @(@{ name = 'tokens'; storageType = 'AzureFile'; storageName = 'tokens'; mountOptions = 'uid=1654,gid=1654,dir_mode=0700,file_mode=0600' })
             scale   = @{ minReplicas = 0; maxReplicas = 1 }
