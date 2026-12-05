@@ -2,7 +2,8 @@ using Microsoft.Extensions.Configuration;
 using VolvoSoc;
 
 var config = new ConfigurationBuilder()
-    .AddUserSecrets<VolvoSettings>()
+    .AddUserSecrets(typeof(Program).Assembly)
+    .AddEnvironmentVariables()
     .Build();
 var settings = config.GetSection("Volvo").Get<VolvoSettings>() ?? new VolvoSettings();
 
@@ -17,7 +18,7 @@ try
 {
     if (cmd == "logout")
     {
-        VolvoAuth.Logout();
+        new VolvoAuth(settings, new HttpClient()).Logout();
         Console.WriteLine("Stored tokens removed.");
         return 0;
     }

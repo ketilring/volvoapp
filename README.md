@@ -34,3 +34,37 @@ Volvo ID has migrated to a new IAM (Keycloak). New clients (`vid-…`) authentic
 Scopes default to `openid energy:state:read`; override with `Volvo:Scopes` (space-separated), e.g. add `conve:vehicle_relation` if it's enabled for your client. Without that scope the vehicle list call fails, so set `Volvo:Vin`. `login` prints the authorize request (client id masked) and troubleshooting hints; `check` requests the authorize URL once (no redirect) and reports whether Volvo rejects it (e.g. `error=invalid_scope`).
 
 The API returns the last known cloud state, which can lag when the car sleeps.
+
+## Watch proxy (`src\VolvoSoc.Proxy`)
+ASP.NET Core minimal API that holds the Volvo tokens and exposes a tiny endpoint for the Garmin watch. Shared code lives in `src\VolvoSoc.Core`. It uses the same user-secrets as the console app, plus an API key:
+```
+dotnet user-secrets set "Proxy:ApiKey" "<random string, 16+ chars>" --project src\VolvoSoc.Console
+dotnet run --project src\VolvoSoc.Proxy --launch-profile https
+curl -H "X-Api-Key: <key>" https://localhost:7068/soc
+```
+Response (about 110 bytes; `"stale":true` is added when Volvo is unreachable and cached data is served):
+```json
+{"soc":83,"rangeKm":260,"charging":"IDLE","connected":false,"target":90,"updatedAt":"2026-12-05T13:07:51+00:00"}
+```
+- Auth: `X-Api-Key` header (or `?key=`), compared in constant time. 401 otherwise. `GET /health` needs no key.
+- Volvo data is cached in memory for `Proxy:CacheMinutes` (default 5). `/soc` is limited to 30 requests/min (429).
+- Tokens: seed by running the console `login`, which writes `tokens.json`; the proxy reads `Volvo:TokenPath` (default `%LOCALAPPDATA%\VolvoApp\tokens.json`), refreshes it and saves rotated refresh tokens atomically. It never starts an interactive login; if the refresh token expires, re-run the console `login` and re-upload.
+- In hosting, set the same values as environment variables (`Volvo__ClientId`, `Volvo__ClientSecret`, `Volvo__VccApiKey`, `Volvo__Vin`, `Volvo__TokenPath`, `Proxy__ApiKey`).
+
+## Deploy the proxy to Azure Container Apps
+The image is built by GitHub Actions (`.github/workflows/proxy-image.yml`) and published to `ghcr.io/ketilring/volvosoc-proxy` (make the package public once under GitHub → Packages → Package settings). Local test: `docker --context desktop-linux build -t volvosoc-proxy .`
+
+1. `az login` (and `az extension add --name containerapp --upgrade`).
+2. Seed a **separate** Volvo session for the cloud, so the console and the proxy don't share a rotating refresh token:
+   ```
+   $env:Volvo__TokenPath = "$env:TEMP\tokens.azure.json"
+   dotnet run --project src\VolvoSoc.Console -- login
+   ```
+3. Deploy (reads secrets from user-secrets, uploads the seed token, prints the URL):
+   ```
+   .\deploy\azure-deploy.ps1 -SeedTokens "$env:TEMP\tokens.azure.json"
+   Remove-Item "$env:TEMP\tokens.azure.json"
+   ```
+Resources (northeurope): resource group `rg-volvoapp`, storage account `stvolvoapp<hash>` with Azure Files share `volvodata` (1 GiB, mounted at `/data`), Container Apps environment `cae-volvoapp` (no Log Analytics) and app `volvosoc-proxy` (0.25 vCPU / 0.5 GiB, 0–1 replicas, external HTTPS ingress on `*.azurecontainerapps.io`). Secrets are Container App secrets referenced by env vars.
+
+To re-seed later: `az storage file upload --account-name <account> --share-name volvodata --source <tokens.json> --path tokens.json`, then restart (`az containerapp revision restart -g rg-volvoapp -n volvosoc-proxy --revision <name>`) or let it scale to zero. Logs: `az containerapp logs show -g rg-volvoapp -n volvosoc-proxy --follow`. Remove everything: `az group delete -n rg-volvoapp`.

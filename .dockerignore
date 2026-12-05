@@ -1,0 +1,12 @@
+**/bin/
+**/obj/
+**/.vs/
+**/*.user
+**/secrets.json
+**/tokens*.json
+**/appsettings.Local.json
+**/appsettings.Development.json
+**/Properties/launchSettings.json
+.git/
+Info.txt
+deploy/

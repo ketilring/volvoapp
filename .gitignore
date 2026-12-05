@@ -3,6 +3,7 @@ obj/
 .vs/
 *.user
 tokens.json
+tokens.json.tmp
 secrets.json
 appsettings.Local.json
 Info.txt

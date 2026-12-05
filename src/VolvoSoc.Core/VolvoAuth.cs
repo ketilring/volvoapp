@@ -18,34 +18,48 @@ public sealed class VolvoAuth
     string AuthorizeUrl => IsLegacyClient ? LegacyAuthorizeUrl : NewAuthorizeUrl;
     string TokenUrl => IsLegacyClient ? LegacyTokenUrl : NewTokenUrl;
 
-    static readonly string TokenPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VolvoApp", "tokens.json");
-
     readonly VolvoSettings _s;
     readonly HttpClient _http;
+    readonly bool _interactive;
+    readonly SemaphoreSlim _lock = new(1, 1);
     TokenSet? _tokens;
 
-    public VolvoAuth(VolvoSettings settings, HttpClient http)
+    /// <param name="interactive">When false (server use), never start a browser login; throw instead.</param>
+    public VolvoAuth(VolvoSettings settings, HttpClient http, bool interactive = true)
     {
         _s = settings;
         _http = http;
+        _interactive = interactive;
     }
+
+    string TokenPath => _s.ResolvedTokenPath;
 
     public bool HasTokens => File.Exists(TokenPath);
 
     public async Task<string> GetAccessTokenAsync(bool forceRefresh = false)
     {
-        _tokens ??= Load();
-        if (_tokens is null)
+        await _lock.WaitAsync();
+        try
         {
-            await LoginAsync();
+            _tokens ??= Load();
+            if (_tokens is null)
+            {
+                await LoginOrThrowAsync("No Volvo tokens found at the configured token path; seed tokens.json first.");
+            }
+            else if (forceRefresh || _tokens.ExpiresAt < DateTimeOffset.UtcNow.AddSeconds(60))
+            {
+                await RefreshAsync();
+            }
+            return _tokens!.AccessToken;
         }
-        else if (forceRefresh || _tokens.ExpiresAt < DateTimeOffset.UtcNow.AddSeconds(60))
+        finally
         {
-            await RefreshAsync();
+            _lock.Release();
         }
-        return _tokens!.AccessToken;
     }
+
+    Task LoginOrThrowAsync(string reason) =>
+        _interactive ? LoginAsync() : throw new InvalidOperationException(reason);
 
     public static (string Verifier, string Challenge) CreatePkce()
     {
@@ -179,7 +193,7 @@ public sealed class VolvoAuth
     {
         if (string.IsNullOrEmpty(_tokens?.RefreshToken))
         {
-            await LoginAsync();
+            await LoginOrThrowAsync("No refresh token available; re-seed tokens.json.");
             return;
         }
         try
@@ -192,7 +206,7 @@ public sealed class VolvoAuth
             t.RefreshToken ??= _tokens.RefreshToken;
             Save(t);
         }
-        catch (HttpRequestException ex)
+        catch (HttpRequestException ex) when (_interactive)
         {
             Console.WriteLine("Refresh failed (" + ex.Message + "); logging in again.");
             await LoginAsync();
@@ -217,17 +231,21 @@ public sealed class VolvoAuth
     {
         _tokens = t;
         Directory.CreateDirectory(Path.GetDirectoryName(TokenPath)!);
-        File.WriteAllText(TokenPath, JsonSerializer.Serialize(t, new JsonSerializerOptions { WriteIndented = true }));
+        // Refresh tokens rotate; write atomically so a crash never leaves a half-written file.
+        var tmp = TokenPath + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(t, new JsonSerializerOptions { WriteIndented = true }));
+        File.Move(tmp, TokenPath, overwrite: true);
     }
 
-    static TokenSet? Load()
+    TokenSet? Load()
     {
         try { return File.Exists(TokenPath) ? JsonSerializer.Deserialize<TokenSet>(File.ReadAllText(TokenPath)) : null; }
         catch { return null; }
     }
 
-    public static void Logout()
+    public void Logout()
     {
+        _tokens = null;
         if (File.Exists(TokenPath)) File.Delete(TokenPath);
     }
 }

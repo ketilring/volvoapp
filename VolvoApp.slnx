@@ -1,5 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/VolvoSoc.Console/VolvoSoc.Console.csproj" />
+    <Project Path="src/VolvoSoc.Core/VolvoSoc.Core.csproj" />
+    <Project Path="src/VolvoSoc.Proxy/VolvoSoc.Proxy.csproj" />
   </Folder>
 </Solution>

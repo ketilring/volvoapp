@@ -11,6 +11,12 @@ public sealed class VolvoSettings
     public string RedirectUri { get; set; } = "https://oauth.pstmn.io/v1/callback";
     public string Scopes { get; set; } = "openid energy:state:read";
     public string? Vin { get; set; }
+    /// <summary>Path to tokens.json; defaults to %LOCALAPPDATA%\VolvoApp\tokens.json.</summary>
+    public string? TokenPath { get; set; }
+
+    public string ResolvedTokenPath => string.IsNullOrWhiteSpace(TokenPath)
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VolvoApp", "tokens.json")
+        : TokenPath;
 
     public void Validate()
     {
@@ -69,6 +75,10 @@ public sealed class Field
     [JsonPropertyName("timestamp")] public DateTimeOffset? Timestamp { get; set; }
 
     public DateTimeOffset? Time => UpdatedAt ?? Timestamp;
+
+    bool Ok => Status is null || Status.Equals("OK", StringComparison.OrdinalIgnoreCase);
+    public double? Number => Ok && Value.ValueKind == JsonValueKind.Number ? Value.GetDouble() : null;
+    public string? Text => Ok && Value.ValueKind == JsonValueKind.String ? Value.GetString() : null;
 
     public string Display()
     {
