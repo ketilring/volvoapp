@@ -249,7 +249,7 @@ class ClimateView extends WatchUi.View {
         var t = d != null ? d["outdoorC"] : null;
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx, subY + xtinyH * 2, Graphics.FONT_XTINY,
-            t != null ? "Ute ved bilen " + Txt.temp(t) : "Utetemperatur ukjent", Graphics.TEXT_JUSTIFY_CENTER);
+            t != null ? "Utetemperatur " + Txt.temp(t) : "Utetemperatur ukjent", Graphics.TEXT_JUSTIFY_CENTER);
 
         var footer;
         var footColor = Graphics.COLOR_LT_GRAY;

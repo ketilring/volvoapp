@@ -55,7 +55,7 @@ class VolvoSocApp extends Application.AppBase {
 // would move the dots). Small dots on the left edge stay still ~1.5 s, then slide out to the left.
 // Views are kept so state survives paging.
 class PageNav extends WatchUi.View {
-    const COUNT = 3;
+    const COUNT = 4;
     const TICK_MS = 33;
     const SLIDE_MS = 240;   // page slide (up/down)
     const SHOW_MS = 1500;   // dots stay still for this long after a page change
@@ -63,7 +63,7 @@ class PageNav extends WatchUi.View {
     const OUT_PX = 26;
 
     private var _page as Number = 0;
-    private var _views as Array = [null, null, null];
+    private var _views as Array = [null, null, null, null];
     private var _timer as Timer.Timer = new Timer.Timer();
     private var _mode as Symbol = :idle;   // :idle, :slide, :show, :out
     private var _modeAt as Number = 0;
@@ -95,13 +95,14 @@ class PageNav extends WatchUi.View {
         if (_mode == :slide) { return true; }
         if (_page == 0) { (view(0) as DetailView).refresh(); }
         else if (_page == 1) { (view(1) as ClimateView).toggle(); }
-        else { (view(2) as StatusView).openMenu(); }
+        else if (_page == 2) { (view(2) as StatusView).openMenu(); }
+        else { (view(3) as InfoView).load(); }
         return true;
     }
 
     private function view(p as Number) as WatchUi.View {
         if (_views[p] == null) {
-            _views[p] = p == 1 ? new ClimateView() : new StatusView();
+            _views[p] = p == 1 ? new ClimateView() : (p == 2 ? new StatusView() : new InfoView());
         }
         return _views[p] as WatchUi.View;
     }

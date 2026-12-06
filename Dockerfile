@@ -13,7 +13,11 @@ FROM mcr.microsoft.com/dotnet/aspnet:11.0
 WORKDIR /app
 COPY --from=build /app .
 # Tokens live on a persistent volume (Azure Files) mounted at /data.
-ENV ASPNETCORE_HTTP_PORTS=8080 \
+ARG GIT_SHA=""
+ARG BUILD_NUMBER=""
+ENV GIT_SHA=$GIT_SHA \
+    BUILD_NUMBER=$BUILD_NUMBER \
+    ASPNETCORE_HTTP_PORTS=8080 \
     Volvo__TokenPath=/data/tokens.json
 EXPOSE 8080
 USER $APP_UID

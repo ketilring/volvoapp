@@ -45,6 +45,24 @@ public sealed class VehicleList
     [JsonPropertyName("data")] public List<VehicleRef> Data { get; set; } = new();
 }
 
+public sealed class VehicleDetailsResponse
+{
+    [JsonPropertyName("data")] public VehicleDetails? Data { get; set; }
+}
+
+public sealed class VehicleDetails
+{
+    [JsonPropertyName("vin")] public string? Vin { get; set; }
+    [JsonPropertyName("modelYear")] public int? ModelYear { get; set; }
+    [JsonPropertyName("batteryCapacityKWH")] public double? BatteryCapacityKwh { get; set; }
+    [JsonPropertyName("descriptions")] public VehicleDescriptions? Descriptions { get; set; }
+}
+
+public sealed class VehicleDescriptions
+{
+    [JsonPropertyName("model")] public string? Model { get; set; }
+}
+
 public sealed class VehicleRef
 {
     [JsonPropertyName("vin")] public string Vin { get; set; } = "";

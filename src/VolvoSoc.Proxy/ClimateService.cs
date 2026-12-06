@@ -69,7 +69,7 @@ public sealed class ClimateService(
     DateTimeOffset _carPosFailedAt;
     readonly SemaphoreSlim _posLock = new(1, 1);
 
-    async Task<(double, double)?> GetCarPositionAsync()
+    public async Task<(double, double)?> GetCarPositionAsync()
     {
         await _posLock.WaitAsync();
         try

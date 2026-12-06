@@ -30,6 +30,9 @@ jobs:
         with:
           context: .
           push: true
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            BUILD_NUMBER=${{ github.run_number }}
           tags: |
             ghcr.io/${{ github.repository_owner }}/volvosoc-proxy:latest
             ghcr.io/${{ github.repository_owner }}/volvosoc-proxy:${{ github.sha }}

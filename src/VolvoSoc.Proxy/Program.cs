@@ -23,6 +23,7 @@ builder.Services.AddSingleton<SocService>();
 builder.Services.AddSingleton<WeatherService>();
 builder.Services.AddSingleton<ClimateService>();
 builder.Services.AddSingleton<StatusService>();
+builder.Services.AddSingleton<InfoService>();
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -110,6 +111,20 @@ app.MapGet("/status", async (HttpRequest req, StatusService status, ILogger<Prog
     catch (Exception ex)
     {
         log.LogError("Failed to get status: {Message}", ex.Message);
+        return Results.Json(new { error = "upstream_unavailable" }, statusCode: StatusCodes.Status502BadGateway);
+    }
+}).RequireRateLimiting("soc");
+
+app.MapGet("/info", async (HttpRequest req, InfoService info, ILogger<Program> log) =>
+{
+    if (!Authorized(req)) return Results.Unauthorized();
+    try
+    {
+        return Results.Ok(await info.GetAsync());
+    }
+    catch (Exception ex)
+    {
+        log.LogError("Failed to get info: {Message}", ex.Message);
         return Results.Json(new { error = "upstream_unavailable" }, statusCode: StatusCodes.Status502BadGateway);
     }
 }).RequireRateLimiting("soc");

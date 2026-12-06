@@ -26,6 +26,9 @@ public sealed class VolvoClient
         return list.Data.FirstOrDefault()?.Vin ?? throw new InvalidOperationException("No vehicles linked to this Volvo ID.");
     }
 
+    public async Task<VehicleDetails?> GetVehicleAsync(string vin) =>
+        (await GetAsync<VehicleDetailsResponse>($"/connected-vehicle/v2/vehicles/{vin}", "application/json")).Data;
+
     public Task<EnergyState> GetEnergyStateAsync(string vin) =>
         GetAsync<EnergyState>($"/energy/v2/vehicles/{vin}/state", EnergyAccept);
 

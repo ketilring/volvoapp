@@ -64,7 +64,7 @@ class DetailView extends WatchUi.View {
         var d = Store.data();
         var soc = d != null ? d["soc"] : null;
 
-        Txt.drawHeader(dc, "Volvo XC40");
+        Txt.drawHeader(dc, "Batteri");
 
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         var socText = soc != null ? soc.format("%d") + " %" : "--";
