@@ -57,7 +57,7 @@ public sealed class SettingsForm : Form
             var soc = await new ProxyClient(http).GetSocAsync(_url.Text.Trim(), _key.Text.Trim());
             _status.Text = $"OK: {soc.Soc} % · {soc.ChargingText}";
         }
-        catch (Exception ex) when (ex is ProxyException or HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or UriFormatException or InvalidOperationException)
+        catch (Exception ex)
         {
             _status.Text = "Feilet: " + ProxyException.Describe(ex);
         }

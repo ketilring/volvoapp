@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
@@ -16,6 +17,7 @@ public sealed class TrayContext : ApplicationContext
     readonly SocPopup _popup = new();
     readonly System.Windows.Forms.Timer _timer = new();
     readonly ToolStripMenuItem _autostart;
+    readonly SynchronizationContext _ui;
 
     SocResponse? _data;
     string? _error;
@@ -28,24 +30,34 @@ public sealed class TrayContext : ApplicationContext
         _client = new ProxyClient(_http);
         _autostart = new ToolStripMenuItem("Start med Windows", null, (_, _) => ToggleAutostart()) { Checked = Autostart.IsEnabled };
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Oppdater", null, async (_, _) => await RefreshAsync());
+        menu.Items.Add("Oppdater", null, (_, _) => Fire(RefreshAsync, "menu refresh"));
         menu.Items.Add("Innstillinger …", null, (_, _) => OpenSettings());
         menu.Items.Add(_autostart);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Avslutt", null, (_, _) => ExitThread());
+        menu.Items.Add("Avslutt", null, (_, _) => { Log.Info("Exit chosen in menu"); ExitThread(); });
 
         _icon = new NotifyIcon { ContextMenuStrip = menu, Visible = true, Text = "Volvo-batteri" };
-        _icon.MouseClick += async (_, e) => { if (e.Button == MouseButtons.Left) await OnLeftClickAsync(); };
+        _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) Fire(OnLeftClickAsync, "click"); };
         _popup.CreateControl(); // create the handle on the UI thread
+        _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         RenderIcon();
 
-        _timer.Tick += async (_, _) => await RefreshAsync();
+        _timer.Tick += (_, _) => Fire(RefreshAsync, "timer");
         SystemEvents.SessionSwitch += OnSessionSwitch;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        SystemEvents.SessionEnding += OnSessionEnding;
+        NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
 
         if (!_settings.IsComplete) OpenSettings();
         StartTimer();
-        _ = RefreshAsync();
+        Fire(RefreshAsync, "startup");
+    }
+
+    /// <summary>Runs an async UI action from an event handler; exceptions are logged instead of ending the app.</summary>
+    static async void Fire(Func<Task> action, string what)
+    {
+        try { await action(); }
+        catch (Exception ex) { Log.Error($"Unhandled error in {what}", ex); }
     }
 
     void StartTimer()
@@ -73,9 +85,11 @@ public sealed class TrayContext : ApplicationContext
             _fetchedAt = DateTimeOffset.Now;
             _error = null;
         }
-        catch (Exception ex) when (ex is ProxyException or HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or UriFormatException or InvalidOperationException)
+        catch (Exception ex)
         {
+            // Any failure (network loss in standby, timeouts, unexpected types) is shown as an error, never thrown.
             _error = ProxyException.Describe(ex);
+            Log.Info($"Refresh failed: {ex.GetType().Name}: {_error}");
         }
         finally
         {
@@ -92,9 +106,18 @@ public sealed class TrayContext : ApplicationContext
         UpdatePopup();
     }
 
-    void UpdatePopup() => _popup.SetData(_data, _error, _busy, _fetchedAt);
+    void UpdatePopup()
+    {
+        if (!_popup.IsDisposed) _popup.SetData(_data, _error, _busy, _fetchedAt);
+    }
 
     void RenderIcon()
+    {
+        try { RenderIconCore(); }
+        catch (Exception ex) { Log.Error("Rendering the tray icon failed", ex); } // e.g. GDI unavailable during a display reset at wake
+    }
+
+    void RenderIconCore()
     {
         int size = SystemInformation.SmallIconSize.Width;
         using var bmp = new Bitmap(size, size);
@@ -155,7 +178,7 @@ public sealed class TrayContext : ApplicationContext
         if (form.ShowDialog() == DialogResult.OK)
         {
             StartTimer();
-            _ = RefreshAsync();
+            Fire(RefreshAsync, "settings");
         }
     }
 
@@ -168,23 +191,42 @@ public sealed class TrayContext : ApplicationContext
     void OnSessionSwitch(object? sender, SessionSwitchEventArgs e)
     {
         if (e.Reason == SessionSwitchReason.SessionLock) _timer.Stop();
-        else if (e.Reason == SessionSwitchReason.SessionUnlock) { StartTimer(); _ = RefreshIfOldAsync(); }
+        else if (e.Reason == SessionSwitchReason.SessionUnlock) { StartTimer(); Fire(RefreshIfOldAsync, "unlock"); }
     }
 
     void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
     {
-        if (e.Mode == PowerModes.Suspend) _timer.Stop();
-        else if (e.Mode == PowerModes.Resume) { StartTimer(); _ = RefreshIfOldAsync(); }
+        if (e.Mode == PowerModes.Suspend) { Log.Info("Suspend"); _timer.Stop(); }
+        else if (e.Mode == PowerModes.Resume)
+        {
+            Log.Info("Resume");
+            StartTimer();
+            // The network is often still down right after wake; the network-available event retries as well.
+            Fire(async () => { await Task.Delay(TimeSpan.FromSeconds(15)); await RefreshIfOldAsync(); }, "resume");
+        }
     }
 
+    void OnNetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs e)
+    {
+        // Raised on a thread-pool thread: marshal to the UI thread.
+        Log.Info($"Network available: {e.IsAvailable}");
+        if (e.IsAvailable) _ui.Post(_ => Fire(RefreshIfOldAsync, "network"), null);
+    }
+
+    void OnSessionEnding(object? sender, SessionEndingEventArgs e) => Log.Info($"Session ending: {e.Reason}");
+
     Task RefreshIfOldAsync() =>
-        _fetchedAt is null || DateTimeOffset.Now - _fetchedAt > TimeSpan.FromMinutes(_settings.IntervalMinutes)
+        _error is not null || _fetchedAt is null || DateTimeOffset.Now - _fetchedAt > TimeSpan.FromMinutes(_settings.IntervalMinutes)
             ? RefreshAsync() : Task.CompletedTask;
 
     protected override void ExitThreadCore()
     {
+        Log.Info("Exiting");
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        SystemEvents.SessionEnding -= OnSessionEnding;
+        NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
+        _popup.AllowClose = true;
         _timer.Dispose();
         _icon.Visible = false;
         _icon.Dispose();

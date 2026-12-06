@@ -32,8 +32,8 @@ public sealed class ProxyException(string message) : Exception(message)
     public static string Describe(Exception ex) => ex switch
     {
         ProxyException => ex.Message,
-        TaskCanceledException => "Tidsavbrudd mot proxyen",
-        HttpRequestException => "Får ikke kontakt med proxyen",
+        TaskCanceledException or OperationCanceledException or TimeoutException => "Tidsavbrudd mot proxyen",
+        HttpRequestException or IOException or System.Net.Sockets.SocketException => "Får ikke kontakt med proxyen",
         System.Text.Json.JsonException => "Ugyldig svar fra proxyen",
         UriFormatException or InvalidOperationException => "Ugyldig proxy-URL",
         _ => ex.Message,

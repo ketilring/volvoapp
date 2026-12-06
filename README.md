@@ -110,6 +110,7 @@ powershell -ExecutionPolicy Bypass -File deploy\install-tray.ps1   # install to 
 - Left-click opens a popup with SoC, charging status, cable state, range, target, and the time the car last updated. It refreshes if the data is older than 5 minutes.
 - Right-click menu (Norwegian UI): Oppdater, Innstillinger …, Start med Windows (writes `HKCU\...\Run`), Avslutt. All user-facing text and date/number formats are Norwegian (nb-NO).
 - It refreshes every 15 minutes (configurable, minimum 5) and pauses while the PC is locked or asleep. The first call after the proxy has scaled to zero can take 20–40 s, so the HTTP timeout is 90 s.
+- After wake or when the network comes back it refreshes (if the data is old or the last call failed). Errors never show the .NET error dialog or end the app; they are logged to `%LOCALAPPDATA%\VolvoApp\tray.log` (rolled at 512 KB to `tray.log.1`) together with start, suspend/resume, network changes and exit. The app registers with Windows Restart Manager so it is restarted after a crash or update.
 
 ## Garmin widget (`garmin/`)
 Connect IQ widget for the fēnix 7X Pro. The glance shows SoC and charging status. Opening it shows the detail view (SoC, charging status, cable, range, target, car update time) and fetches fresh data; press START to refresh. All text is Norwegian.

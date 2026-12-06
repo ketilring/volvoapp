@@ -25,6 +25,16 @@ public sealed class SocPopup : Form
         Click += (_, _) => Hide();
     }
 
+    public bool AllowClose;
+
+    /// <summary>Hide instead of closing (Alt+F4 / WM_CLOSE) so the popup is never disposed while the app runs.</summary>
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (!AllowClose && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); return; }
+        Log.Info($"Popup closing: {e.CloseReason}");
+        base.OnFormClosing(e);
+    }
+
     float S => DeviceDpi / 96f;
 
     public void SetData(SocResponse? data, string? error, bool busy, DateTimeOffset? fetchedAt)
