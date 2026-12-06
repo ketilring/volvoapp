@@ -152,6 +152,9 @@ public sealed class EnergyState
     [JsonPropertyName("targetBatteryChargeLevel")] public Field? TargetBatteryChargeLevel { get; set; }
     [JsonPropertyName("estimatedChargingTimeToTargetBatteryChargeLevel")] public Field? EstimatedChargingTime { get; set; }
     [JsonPropertyName("chargingPower")] public Field? ChargingPower { get; set; }
+    [JsonPropertyName("chargingType")] public Field? ChargingType { get; set; }
+    [JsonPropertyName("chargerPowerStatus")] public Field? ChargerPowerStatus { get; set; }
+    [JsonPropertyName("chargingCurrentLimit")] public Field? ChargingCurrentLimit { get; set; }
 
     public Field? Range => ElectricRange ?? EstimatedDistanceToEmptyBattery;
     public Field? Connection => ChargerConnectionStatus ?? ChargingConnectionStatus;

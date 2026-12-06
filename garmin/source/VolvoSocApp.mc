@@ -93,7 +93,14 @@ class PageNav extends WatchUi.View {
     // START: forwards to the current page (refresh, or open its menu).
     function select() as Boolean {
         if (_mode == :slide) { return true; }
-        if (_page == 0) { (view(0) as DetailView).refresh(); }
+        if (_page == 0) {
+            if (Txt.isCharging(Store.data())) {
+                var v = new LadingView();
+                WatchUi.pushView(v, new LadingDelegate(v), WatchUi.SLIDE_IMMEDIATE);
+            } else {
+                (view(0) as DetailView).refresh();
+            }
+        }
         else if (_page == 1) { (view(1) as ClimateView).toggle(); }
         else if (_page == 2) { (view(2) as StatusView).openMenu(); }
         else { (view(3) as InfoView).load(); }

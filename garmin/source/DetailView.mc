@@ -88,22 +88,7 @@ class DetailView extends WatchUi.View {
             dc.drawText(cx, y + tinyH, Graphics.FONT_XTINY, extra, Graphics.TEXT_JUSTIFY_CENTER);
         }
 
-        // Bar with target marker.
-        var barW = w * 0.64;
-        var barX = cx - barW / 2;
-        var barY = h * 0.74;
-        var barH = 8;
-        dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.fillRectangle(barX, barY, barW, barH);
-        if (soc != null) {
-            dc.setColor(Txt.levelColor(soc), Graphics.COLOR_TRANSPARENT);
-            dc.fillRectangle(barX, barY, barW * soc / 100, barH);
-            if (d["target"] != null) {
-                var mx = barX + barW * d["target"] / 100;
-                dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-                dc.fillRectangle(mx - 1, barY - 4, 3, barH + 8);
-            }
-        }
+        Txt.drawBar(dc, h * 0.74, soc, d != null ? d["target"] : null, false);
 
         var footer;
         var footColor = Graphics.COLOR_LT_GRAY;

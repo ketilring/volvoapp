@@ -147,6 +147,27 @@ module Txt {
         return s + " °C";
     }
 
+    // SoC bar with a white target marker; optionally the target value in small text right under the marker.
+    function drawBar(dc as Graphics.Dc, barY, soc, target, label as Boolean) as Void {
+        var w = dc.getWidth();
+        var barW = w * 0.64;
+        var barX = w / 2 - barW / 2;
+        var barH = 8;
+        dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(barX, barY, barW, barH);
+        if (soc == null) { return; }
+        dc.setColor(levelColor(soc), Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(barX, barY, barW * soc / 100, barH);
+        if (target != null) {
+            var mx = barX + barW * target / 100;
+            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+            dc.fillRectangle(mx - 1, barY - 4, 3, barH + 8);
+            if (label) {
+                dc.drawText(mx, barY + barH + 4, Graphics.FONT_XTINY, target.format("%d") + "%", Graphics.TEXT_JUSTIFY_CENTER);
+            }
+        }
+    }
+
     // Header title and bottom status line sit at the same y on every page.
     const HEADER_Y = 0.10;
     const FOOTER_Y = 0.80;
