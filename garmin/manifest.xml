@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <iq:manifest version="3" xmlns:iq="http://www.garmin.com/xml/connectiq">
-    <iq:application id="07dfd5a4-e16d-4ec5-b45d-ae70431de3f0" type="widget" name="@Strings.AppName" entry="VolvoSocApp" launcherIcon="@Drawables.LauncherIcon" minApiLevel="3.2.0">
+    <iq:application id="07dfd5a4-e16d-4ec5-b45d-ae70431de3f0" type="widget" name="@Strings.AppName" entry="VolvoSocApp" launcherIcon="@Drawables.LauncherIcon" minApiLevel="4.0.0">
         <iq:products>
             <iq:product id="fenix7xpro"/>
         </iq:products>

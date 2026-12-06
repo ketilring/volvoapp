@@ -50,76 +50,148 @@ class VolvoSocApp extends Application.AppBase {
 }
 
 // Pages: Batteri, Klima, Status. UP/DOWN (and swipes) switch pages via onNextPage/onPreviousPage;
-// small dots on the left edge show the current page and fade after about a second, like Garmin's own widgets.
+// paging wraps around. PageNav is the only real view: it draws the current page and, while sliding, two page
+// snapshots plus the dots on top (the standard ViewLoop indicator can't be styled, and system view transitions
+// would move the dots). Small dots on the left edge stay still ~1.5 s, then slide out to the left.
 // Views are kept so state survives paging.
-class PageNav {
+class PageNav extends WatchUi.View {
     const COUNT = 3;
-    const SHOW_MS = 1200;  // includes ~0.2 s slide animation
+    const TICK_MS = 33;
+    const SLIDE_MS = 240;   // page slide (up/down)
+    const SHOW_MS = 1500;   // dots stay still for this long after a page change
+    const OUT_MS = 260;     // then slide out to the left
+    const OUT_PX = 26;
+
     private var _page as Number = 0;
     private var _views as Array = [null, null, null];
-    private var _delegates as Array = [null, null, null];
-    private var _visible as Boolean = false;
-    private var _timer as Timer.Timer? = null;
+    private var _timer as Timer.Timer = new Timer.Timer();
+    private var _mode as Symbol = :idle;   // :idle, :slide, :show, :out
+    private var _modeAt as Number = 0;
+    private var _dir as Number = 1;
+    private var _from as BufferedBitmapReference? = null;
+    private var _to as BufferedBitmapReference? = null;
+    private var _dotDx as Number = 0;
 
     function initialize() {
+        View.initialize();
+        _views[0] = new DetailView();
     }
 
     function initial() as Array {
-        create(0);
-        showDots();
-        return [_views[0], _delegates[0]];
+        return [self, new PageDelegate(self)];
     }
 
-    // delta +1 = next (DOWN / swipe up), -1 = previous. No wrap-around.
-    function go(delta as Number) as Boolean {
-        var p = _page + delta;
-        if (p >= 0 && p < COUNT) {
-            _page = p;
-            create(p);
-            WatchUi.switchToView(_views[p], _delegates[p], delta > 0 ? WatchUi.SLIDE_UP : WatchUi.SLIDE_DOWN);
+    function onShow() as Void {
+        view(_page).onShow();
+        if (_mode == :idle) { startDots(); }
+    }
+
+    function onHide() as Void {
+        view(_page).onHide();
+    }
+
+    // START: forwards to the current page (refresh, or open its menu).
+    function select() as Boolean {
+        if (_mode == :slide) { return true; }
+        if (_page == 0) { (view(0) as DetailView).refresh(); }
+        else if (_page == 1) { (view(1) as ClimateView).toggle(); }
+        else { (view(2) as StatusView).openMenu(); }
+        return true;
+    }
+
+    private function view(p as Number) as WatchUi.View {
+        if (_views[p] == null) {
+            _views[p] = p == 1 ? new ClimateView() : new StatusView();
         }
-        showDots();
+        return _views[p] as WatchUi.View;
+    }
+
+    // delta +1 = next (DOWN / swipe up), -1 = previous. Wraps around like Garmin's own widgets.
+    function go(delta as Number) as Boolean {
+        if (_mode == :slide) { return true; }
+        var next = (_page + delta + COUNT) % COUNT;
+        var w = System.getDeviceSettings().screenWidth;
+        var h = System.getDeviceSettings().screenHeight;
+        // Snapshot both pages so the dots can stay still while the content slides under them.
+        _from = Graphics.createBufferedBitmap({:width => w, :height => h});
+        view(_page).onUpdate((_from.get() as Graphics.BufferedBitmap).getDc());
+        view(_page).onHide();
+        _page = next;
+        view(_page).onShow();
+        _to = Graphics.createBufferedBitmap({:width => w, :height => h});
+        view(_page).onUpdate((_to.get() as Graphics.BufferedBitmap).getDc());
+        _dir = delta > 0 ? 1 : -1;
+        _dotDx = 0;
+        setMode(:slide, TICK_MS, true);
         WatchUi.requestUpdate();
         return true;
     }
 
-    private function create(p as Number) as Void {
-        if (_views[p] != null) { return; }
-        if (p == 0) {
-            var v = new DetailView();
-            _views[0] = v; _delegates[0] = new DetailDelegate(v);
-        } else if (p == 1) {
-            var v = new ClimateView();
-            _views[1] = v; _delegates[1] = new ClimateDelegate(v);
-        } else {
-            var v = new StatusView();
-            _views[2] = v; _delegates[2] = new StatusDelegate(v);
-        }
-    }
-
-    private function showDots() as Void {
-        _visible = true;
-        if (_timer == null) { _timer = new Timer.Timer(); } else { _timer.stop(); }
-        _timer.start(method(:hideDots), SHOW_MS, false);
-    }
-
-    function hideDots() as Void {
-        _visible = false;
+    private function startDots() as Void {
+        _dotDx = 0;
+        setMode(:show, SHOW_MS, false);
         WatchUi.requestUpdate();
     }
 
-    // Called at the end of each page's onUpdate: dots along the left arc, current page white.
-    function draw(dc as Graphics.Dc, page as Number) as Void {
-        if (!_visible) { return; }
+    private function setMode(mode as Symbol, ms as Number, repeat as Boolean) as Void {
+        _mode = mode;
+        _modeAt = System.getTimer();
+        _timer.stop();
+        _timer.start(method(:onTick), ms, repeat);
+    }
+
+    function onTick() as Void {
+        var t = System.getTimer() - _modeAt;
+        if (_mode == :slide) {
+            if (t >= SLIDE_MS) {
+                _from = null;
+                _to = null;
+                _timer.stop();
+                startDots();
+                return;
+            }
+        } else if (_mode == :show) {
+            setMode(:out, TICK_MS, true);
+        } else if (_mode == :out) {
+            if (t >= OUT_MS) {
+                _mode = :idle;
+                _timer.stop();
+            } else {
+                var k = t.toFloat() / OUT_MS;
+                _dotDx = -(OUT_PX * k * k).toNumber();   // ease-in: accelerates off the edge
+            }
+        }
+        WatchUi.requestUpdate();
+    }
+
+    function onUpdate(dc as Graphics.Dc) as Void {
+        if (_mode == :slide && _from != null && _to != null) {
+            var h = dc.getHeight();
+            var k = (System.getTimer() - _modeAt).toFloat() / SLIDE_MS;
+            if (k > 1.0) { k = 1.0; }
+            var e = 1.0 - (1.0 - k) * (1.0 - k);   // ease-out
+            var off = (h * e).toNumber();
+            dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_BLACK);
+            dc.clear();
+            dc.drawBitmap(0, -_dir * off, _from);
+            dc.drawBitmap(0, _dir * (h - off), _to);
+        } else {
+            view(_page).onUpdate(dc);
+        }
+        if (_mode != :idle) { drawDots(dc); }
+    }
+
+    // Dots on the left arc, current page white. Drawn above the sliding pages so they stand still.
+    private function drawDots(dc as Graphics.Dc) as Void {
         var cx = dc.getWidth() / 2.0;
         var cy = dc.getHeight() / 2.0;
         var r = cx - 9;
         var step = Math.toRadians(7);
         for (var i = 0; i < COUNT; i++) {
             var a = (i - (COUNT - 1) / 2.0) * step;
-            var x = cx - r * Math.cos(a);
+            var x = cx - r * Math.cos(a) + _dotDx;
             var y = cy + r * Math.sin(a);
-            if (i == page) {
+            if (i == _page) {
                 dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
                 dc.fillCircle(x, y, 4);
             } else {
@@ -128,4 +200,17 @@ class PageNav {
             }
         }
     }
+}
+
+class PageDelegate extends WatchUi.BehaviorDelegate {
+    private var _nav as PageNav;
+
+    function initialize(nav as PageNav) {
+        BehaviorDelegate.initialize();
+        _nav = nav;
+    }
+
+    function onSelect() as Boolean { return _nav.select(); }
+    function onNextPage() as Boolean { return _nav.go(1); }
+    function onPreviousPage() as Boolean { return _nav.go(-1); }
 }

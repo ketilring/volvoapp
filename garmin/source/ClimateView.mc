@@ -202,10 +202,10 @@ class ClimateView extends WatchUi.View {
         var largeH = dc.getFontHeight(Graphics.FONT_LARGE);
         var xtinyH = dc.getFontHeight(Graphics.FONT_XTINY);
         var blockH = tinyH + tinyH / 4 + largeH + xtinyH * 3;
+        Txt.drawHeader(dc, "Klima");
+        // Body block stays vertically centred; only the header/footer are fixed.
         var titleY = (h * 0.44 - blockH / 2).toNumber();
         if (titleY < h * 0.10) { titleY = (h * 0.10).toNumber(); }
-        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, titleY, Graphics.FONT_TINY, "Klima", Graphics.TEXT_JUSTIFY_CENTER);
 
         var d = data();
         var state = d != null ? d["state"] : null;
@@ -249,7 +249,7 @@ class ClimateView extends WatchUi.View {
         var t = d != null ? d["outdoorC"] : null;
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx, subY + xtinyH * 2, Graphics.FONT_XTINY,
-            t != null ? "Utetemperatur " + Txt.temp(t) : "Utetemperatur ukjent", Graphics.TEXT_JUSTIFY_CENTER);
+            t != null ? "Ute ved bilen " + Txt.temp(t) : "Utetemperatur ukjent", Graphics.TEXT_JUSTIFY_CENTER);
 
         var footer;
         var footColor = Graphics.COLOR_LT_GRAY;
@@ -266,28 +266,8 @@ class ClimateView extends WatchUi.View {
         } else {
             footer = "START: start/stopp klima";
         }
-        dc.setColor(footColor, Graphics.COLOR_TRANSPARENT);
-        Txt.drawFit(dc, cx, h * 0.80, w * 0.72, footer);
-        if ($.gNav != null) { $.gNav.draw(dc, 1); }
+        Txt.drawFooter(dc, footColor, footer);
     }
-}
-
-class ClimateDelegate extends WatchUi.BehaviorDelegate {
-    private var _view as ClimateView;
-
-    function initialize(view as ClimateView) {
-        BehaviorDelegate.initialize();
-        _view = view;
-    }
-
-    // UP/DOWN only switch pages; commands are only sent from the START menu.
-    function onSelect() as Boolean {
-        _view.toggle();
-        return true;
-    }
-
-    function onNextPage() as Boolean { return $.gNav != null ? $.gNav.go(1) : false; }
-    function onPreviousPage() as Boolean { return $.gNav != null ? $.gNav.go(-1) : false; }
 }
 
 // Native menu: UP/DOWN move, START sends the selected command, BACK cancels.

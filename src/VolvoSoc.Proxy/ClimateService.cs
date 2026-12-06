@@ -57,8 +57,44 @@ public sealed class ClimateService(
             }
             Normalize(s);
         }
-        var temp = s.Lat is null || s.Lon is null ? null : await weather.GetAirTemperatureAsync(s.Lat.Value, s.Lon.Value);
+        // Prefer the car's own position; fall back to the watch position when the Location API is unavailable.
+        var pos = await GetCarPositionAsync() ?? (s.Lat is { } la && s.Lon is { } lo ? (la, lo) : ((double, double)?)null);
+        var temp = pos is { } p ? await weather.GetAirTemperatureAsync(p.Item1, p.Item2) : null;
         return ToResponse(s, temp);
+    }
+
+    // In memory only: coordinates are never written to disk or logs.
+    (double Lat, double Lon)? _carPos;
+    DateTimeOffset _carPosAt;
+    DateTimeOffset _carPosFailedAt;
+    readonly SemaphoreSlim _posLock = new(1, 1);
+
+    async Task<(double, double)?> GetCarPositionAsync()
+    {
+        await _posLock.WaitAsync();
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (_carPos is not null && now - _carPosAt < TimeSpan.FromMinutes(proxy.CarPositionCacheMinutes)) return _carPos;
+            if (now - _carPosFailedAt < TimeSpan.FromMinutes(5)) return _carPos;
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                _vin ??= await client.GetFirstVinAsync();
+                _carPos = await client.GetLocationAsync(_vin).WaitAsync(cts.Token);
+                _carPosAt = now;
+            }
+            catch (Exception ex)
+            {
+                _carPosFailedAt = now;
+                log.LogWarning("Car position unavailable, using watch position: {Message}", ex.Message.Length > 120 ? ex.Message[..120] : ex.Message);
+            }
+            return _carPos;
+        }
+        finally
+        {
+            _posLock.Release();
+        }
     }
 
     /// <summary>Queues a start/stop command. The car round-trip takes 10–60 s, so callers poll GET /climate.</summary>

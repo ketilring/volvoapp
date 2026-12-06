@@ -156,10 +156,8 @@ class StatusView extends WatchUi.View {
         var tinyH = dc.getFontHeight(Graphics.FONT_TINY);
         var largeH = dc.getFontHeight(Graphics.FONT_LARGE);
         var xtinyH = dc.getFontHeight(Graphics.FONT_XTINY);
-        var y = (h * 0.16).toNumber();
-        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, y, Graphics.FONT_TINY, "Status", Graphics.TEXT_JUSTIFY_CENTER);
-        y += tinyH + tinyH / 4;
+        Txt.drawHeader(dc, "Status");
+        var y = (h * 0.16).toNumber() + tinyH + tinyH / 4;
 
         var lock;
         var color = Graphics.COLOR_LT_GRAY;
@@ -209,27 +207,8 @@ class StatusView extends WatchUi.View {
         } else {
             footer = "START: meny";
         }
-        dc.setColor(footColor, Graphics.COLOR_TRANSPARENT);
-        Txt.drawFit(dc, cx, h * 0.80, w * 0.72, footer);
-        if ($.gNav != null) { $.gNav.draw(dc, 2); }
+        Txt.drawFooter(dc, footColor, footer);
     }
-}
-
-class StatusDelegate extends WatchUi.BehaviorDelegate {
-    private var _view as StatusView;
-
-    function initialize(view as StatusView) {
-        BehaviorDelegate.initialize();
-        _view = view;
-    }
-
-    function onSelect() as Boolean {
-        _view.openMenu();
-        return true;
-    }
-
-    function onNextPage() as Boolean { return $.gNav != null ? $.gNav.go(1) : false; }
-    function onPreviousPage() as Boolean { return $.gNav != null ? $.gNav.go(-1) : false; }
 }
 
 // Native menu: START selects, BACK cancels.

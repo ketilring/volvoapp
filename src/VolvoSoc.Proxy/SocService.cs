@@ -13,6 +13,7 @@ public sealed class ProxySettings
     public int CommandMinIntervalSeconds { get; set; } = 30;
     public int CommandsPerHour { get; set; } = 10;
     public int WeatherCacheMinutes { get; set; } = 30;
+    public int CarPositionCacheMinutes { get; set; } = 5;
     public string MetUserAgent { get; set; } = "VolvoSocProxy/1.0 (+https://github.com/ketilring/volvoapp)";
 }
 

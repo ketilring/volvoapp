@@ -9,7 +9,7 @@ public sealed class VolvoSettings
     public string ClientSecret { get; set; } = "";
     public string VccApiKey { get; set; } = "";
     public string RedirectUri { get; set; } = "https://oauth.pstmn.io/v1/callback";
-    public const string DefaultScopes = "openid energy:state:read conve:climatization_start_stop conve:doors_status conve:windows_status conve:honk_flash conve:lock_status";
+    public const string DefaultScopes = "openid energy:state:read conve:climatization_start_stop conve:doors_status conve:windows_status conve:honk_flash conve:lock_status location:read";
     public string Scopes { get; set; } = DefaultScopes;
     public string? Vin { get; set; }
     /// <summary>Path to tokens.json; defaults to %LOCALAPPDATA%\VolvoApp\tokens.json.</summary>
@@ -62,6 +62,21 @@ public sealed class CommandResult
     [JsonPropertyName("message")] public string? Message { get; set; }
 
     public bool Succeeded => InvokeStatus is "COMPLETED" or "DELIVERED" or "SUCCESS" or "RUNNING";
+}
+
+public sealed class LocationResponse
+{
+    [JsonPropertyName("data")] public LocationData? Data { get; set; }
+}
+
+public sealed class LocationData
+{
+    [JsonPropertyName("geometry")] public LocationGeometry? Geometry { get; set; }
+}
+
+public sealed class LocationGeometry
+{
+    [JsonPropertyName("coordinates")] public double[]? Coordinates { get; set; }
 }
 
 public sealed class CvData

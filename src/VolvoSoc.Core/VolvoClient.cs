@@ -45,6 +45,15 @@ public sealed class VolvoClient
     public async Task<Dictionary<string, CvField>> GetWindowsAsync(string vin) =>
         (await GetAsync<CvData>($"/connected-vehicle/v2/vehicles/{vin}/windows", "application/json")).Data ?? new();
 
+    /// <summary>Last known position of the car (Location API, scope location:read). GeoJSON order is [lon, lat, alt].</summary>
+    public async Task<(double Lat, double Lon)> GetLocationAsync(string vin)
+    {
+        var r = await GetAsync<LocationResponse>($"/location/v1/vehicles/{vin}/location", "application/json");
+        var c = r.Data?.Geometry?.Coordinates;
+        if (c is null || c.Length < 2) throw new InvalidOperationException("Location response had no coordinates.");
+        return (c[1], c[0]);
+    }
+
     /// <summary>Flashes the exterior lights.</summary>
     public async Task<CommandResult> FlashAsync(string vin)
     {

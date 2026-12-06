@@ -147,6 +147,20 @@ module Txt {
         return s + " °C";
     }
 
+    // Header title and bottom status line sit at the same y on every page.
+    const HEADER_Y = 0.10;
+    const FOOTER_Y = 0.80;
+
+    function drawHeader(dc as Graphics.Dc, text as String) as Void {
+        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(dc.getWidth() / 2, dc.getHeight() * HEADER_Y, Graphics.FONT_TINY, text, Graphics.TEXT_JUSTIFY_CENTER);
+    }
+
+    function drawFooter(dc as Graphics.Dc, color, text as String) as Void {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        drawFit(dc, dc.getWidth() / 2, dc.getHeight() * FOOTER_Y, dc.getWidth() * 0.72, text);
+    }
+
     // Draws centered text, wrapping once at a space if it is wider than maxW (round screen).
     function drawFit(dc as Graphics.Dc, cx, y, maxW, text as String) as Void {
         var f = Graphics.FONT_XTINY;

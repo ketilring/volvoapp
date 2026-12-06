@@ -64,8 +64,7 @@ class DetailView extends WatchUi.View {
         var d = Store.data();
         var soc = d != null ? d["soc"] : null;
 
-        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, h * 0.10, Graphics.FONT_TINY, "Volvo XC40", Graphics.TEXT_JUSTIFY_CENTER);
+        Txt.drawHeader(dc, "Volvo XC40");
 
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         var socText = soc != null ? soc.format("%d") + " %" : "--";
@@ -120,25 +119,6 @@ class DetailView extends WatchUi.View {
         } else {
             footer = "";
         }
-        dc.setColor(footColor, Graphics.COLOR_TRANSPARENT);
-        Txt.drawFit(dc, cx, h * 0.80, w * 0.72, footer);
-        if ($.gNav != null) { $.gNav.draw(dc, 0); }
+        Txt.drawFooter(dc, footColor, footer);
     }
-}
-
-class DetailDelegate extends WatchUi.BehaviorDelegate {
-    private var _view as DetailView;
-
-    function initialize(view as DetailView) {
-        BehaviorDelegate.initialize();
-        _view = view;
-    }
-
-    function onSelect() as Boolean {
-        _view.refresh();
-        return true;
-    }
-
-    function onNextPage() as Boolean { return $.gNav != null ? $.gNav.go(1) : false; }
-    function onPreviousPage() as Boolean { return $.gNav != null ? $.gNav.go(-1) : false; }
 }
