@@ -14,6 +14,8 @@ public sealed class ProxySettings
     public int CommandsPerHour { get; set; } = 10;
     public int WeatherCacheMinutes { get; set; } = 30;
     public int CarPositionCacheMinutes { get; set; } = 5;
+    /// <summary>Shown on the Info page when Volvo's vehicle details (conve:vehicle_relation) aren't available.</summary>
+    public string ModelName { get; set; } = "XC40 Recharge";
     public string MetUserAgent { get; set; } = "VolvoSocProxy/1.0 (+https://github.com/ketilring/volvoapp)";
 }
 
