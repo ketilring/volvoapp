@@ -171,6 +171,7 @@ module Txt {
     // Header title and bottom status line sit at the same y on every page.
     const HEADER_Y = 0.10;
     const FOOTER_Y = 0.80;
+    const SOC_Y = 0.19;
 
     function drawHeader(dc as Graphics.Dc, text as String) as Void {
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);

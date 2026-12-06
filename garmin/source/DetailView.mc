@@ -68,7 +68,7 @@ class DetailView extends WatchUi.View {
 
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         var socText = soc != null ? soc.format("%d") + " %" : "--";
-        dc.drawText(cx, h * 0.19, Graphics.FONT_NUMBER_MEDIUM, socText, Graphics.TEXT_JUSTIFY_CENTER);
+        dc.drawText(cx, h * Txt.SOC_Y, Graphics.FONT_NUMBER_MEDIUM, socText, Graphics.TEXT_JUSTIFY_CENTER);
 
         var status = d != null ? Txt.charging(d["charging"]) : (_busy ? "Henter ..." : "Ingen data");
         dc.setColor(Txt.isCharging(d) ? Graphics.COLOR_YELLOW : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);

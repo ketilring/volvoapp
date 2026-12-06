@@ -84,13 +84,13 @@ class LadingView extends WatchUi.View {
         var soc = d != null ? d["soc"] : null;
 
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, h * 0.15, Graphics.FONT_NUMBER_MEDIUM, soc != null ? soc.format("%d") + " %" : "--", Graphics.TEXT_JUSTIFY_CENTER);
+        dc.drawText(cx, h * Txt.SOC_Y, Graphics.FONT_NUMBER_MEDIUM, soc != null ? soc.format("%d") + " %" : "--", Graphics.TEXT_JUSTIFY_CENTER);
 
-        var barY = h * 0.39;
+        var barY = h * 0.425;
         Txt.drawBar(dc, barY, soc, d != null ? d["target"] : null, true);
 
         var tinyH = dc.getFontHeight(Graphics.FONT_XTINY);
-        var y = barY + 12 + tinyH;
+        var y = barY + 10 + tinyH;
         var l1;
         var l2 = "";
         var l3 = "";
@@ -118,7 +118,7 @@ class LadingView extends WatchUi.View {
         dc.setColor(charging ? Graphics.COLOR_YELLOW : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx, y, Graphics.FONT_XTINY, l1, Graphics.TEXT_JUSTIFY_CENTER);
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        var step = tinyH - 2;
+        var step = tinyH - 3;
         var row = 1;
         if (d != null && d["powerStatus"] != null) {
             dc.drawText(cx, y + row * step, Graphics.FONT_XTINY, d["powerStatus"].toString(), Graphics.TEXT_JUSTIFY_CENTER);
